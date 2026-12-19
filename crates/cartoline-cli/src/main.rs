@@ -569,9 +569,9 @@ fn run(cli: Cli, out: &Out, name: &str) -> Result<(), Report> {
             out.print(
                 &format!(
                     "data       {}\nfacts      {}\nworkspaces {}",
-                    data.display(),
-                    paths::facts_cache(&data).display(),
-                    data.join("workspaces").display()
+                    data.shown(),
+                    paths::facts_cache(&data).shown(),
+                    data.join("workspaces").shown()
                 ),
                 json!({
                     "data": lossy(&data),
@@ -821,7 +821,20 @@ fn not_built(name: &str) -> Report {
 
 /// A path for JSON. serde_json would refuse a path that isn't UTF-8.
 fn lossy(p: &Path) -> String {
-    p.to_string_lossy().into_owned()
+    dunce::simplified(p).to_string_lossy().into_owned()
+}
+
+/// A path as the user knows it. On Windows `canonicalize` gives verbatim paths (`\\?\C:\…`), which
+/// work but read as noise; the prefix is dropped where that names the same file. Display only:
+/// stored and compared paths keep their canonical form.
+pub(crate) trait Shown {
+    fn shown(&self) -> std::path::Display<'_>;
+}
+
+impl Shown for Path {
+    fn shown(&self) -> std::path::Display<'_> {
+        dunce::simplified(self).display()
+    }
 }
 
 fn data_dir() -> Result<PathBuf, Report> {
@@ -854,7 +867,7 @@ fn index(
     let target = file.unwrap_or_else(|| default_index(&data, repo));
     if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
         create_private_dir(dir)
-            .map_err(|e| io_report(format!("can't create {}", dir.display()), e))?;
+            .map_err(|e| io_report(format!("can't create {}", dir.shown()), e))?;
     }
     // A rebuild builds beside the old file under the writer lock and renames it into place, so the
     // old index stays readable until the new one is complete (B2, IDX-16).
@@ -866,31 +879,28 @@ fn index(
             cartoline_store::Index::open_read(&target)
         {
             return Err(Report {
-                what: format!("{} isn't a Cartoline index", target.display()),
+                what: format!("{} isn't a Cartoline index", target.shown()),
                 why: "--rebuild replaces only an index; this file belongs to something else".into(),
                 action: "choose another --out path, or move that file away first".into(),
                 exit_code: ExitCode::Error,
             });
         }
-        out.confirm(
-            &format!("Rebuild {} from nothing?", target.display()),
-            g.yes,
-        )?;
+        out.confirm(&format!("Rebuild {} from nothing?", target.shown()), g.yes)?;
     }
     let cache_path = paths::facts_cache(&data);
     let mut cache = FactCache::open(&cache_path).map_err(|e| Report {
-        what: format!("can't open the fact cache at {}", cache_path.display()),
+        what: format!("can't open the fact cache at {}", cache_path.shown()),
         why: e.to_string(),
-        action: format!("delete {}; it is only a cache", cache_path.display()),
+        action: format!("delete {}; it is only a cache", cache_path.shown()),
         exit_code: ExitCode::Error,
     })?;
     let workers = cartoline_index::default_workers();
     let s = if rebuild {
         let dir = target.parent().unwrap_or(Path::new("."));
         let lock = cartoline_store::writer::WriterLock::try_acquire(dir)
-            .map_err(|e| io_report(format!("can't lock {}", dir.display()), e))?
+            .map_err(|e| io_report(format!("can't lock {}", dir.shown()), e))?
             .ok_or_else(|| Report {
-                what: format!("{} is being written by another process", target.display()),
+                what: format!("{} is being written by another process", target.shown()),
                 why: "only one writer at a time (IDX-13)".into(),
                 action: "wait for it to finish, then run the rebuild again".into(),
                 exit_code: ExitCode::Error,
@@ -907,7 +917,7 @@ fn index(
              {} blobs: {} parsed, {} from the cache, {} skipped\n\
              {} ms (walk {}, extract {}, replay and write {})",
             s.steps,
-            target.display(),
+            target.shown(),
             s.links,
             s.intervals,
             s.open_at_head,
@@ -940,6 +950,29 @@ fn index(
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
+
+    use super::{Shown, lossy};
+
+    /// Windows' `canonicalize` gives `\\?\C:\…`; the user sees `C:\…`. Other paths are shown as
+    /// they are.
+    #[test]
+    fn verbatim_paths_are_shown_without_their_prefix() {
+        let plain = std::path::Path::new("some/where");
+        assert_eq!(plain.shown().to_string(), "some/where");
+        let dir = tempfile::tempdir().unwrap();
+        let canon = std::fs::canonicalize(dir.path()).unwrap();
+        for shown in [canon.shown().to_string(), lossy(&canon)] {
+            assert!(!shown.starts_with(r"\\?\"), "{shown}");
+            assert_eq!(std::fs::canonicalize(&shown).unwrap(), canon);
+        }
+        #[cfg(windows)]
+        {
+            assert!(canon.to_string_lossy().starts_with(r"\\?\"), "{canon:?}");
+            let v = std::path::Path::new(r"\\?\C:\Users\me\repo");
+            assert_eq!(v.shown().to_string(), r"C:\Users\me\repo");
+            assert_eq!(lossy(v), r"C:\Users\me\repo");
+        }
+    }
 
     #[test]
     fn help_lists_the_commands_of_spec_section_4_ai_and_summarize() {

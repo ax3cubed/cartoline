@@ -852,3 +852,129 @@ fn the_v4_to_v5_migration_adds_the_overlay_tables() {
     let got: Vec<_> = tables.iter().map(|t| columns(&c, t)).collect();
     assert_eq!(got, want);
 }
+
+/// A pool of one connection, as the query layer's reader pool registers itself.
+struct OneReader {
+    index: PathBuf,
+    conn: std::sync::Mutex<Option<Connection>>,
+}
+
+impl readers::Readers for OneReader {
+    fn index(&self) -> &Path {
+        &self.index
+    }
+    fn close_idle(&self) {
+        self.conn.lock().unwrap().take();
+    }
+    fn close_idle_for(&self, idle: std::time::Duration) {
+        if idle.is_zero() {
+            self.close_idle();
+        }
+    }
+}
+
+fn old_and_new(dir: &Path) -> PathBuf {
+    let p = dir.join("index.cartoline");
+    drop(Index::create(&p).unwrap());
+    drop(Index::create(&migrate::new_path(&p)).unwrap());
+    p
+}
+
+/// Windows can't replace a file that is open, so an install first closes this process's idle
+/// readers of the index; they reopen on their next read. Other indexes' readers are left open.
+#[test]
+fn install_closes_this_process_idle_readers_of_that_index() {
+    let d = tmp();
+    let p = old_and_new(d.path());
+    let other = d.path().join("other.cartoline");
+    drop(Index::create(&other).unwrap());
+    let reader = |index: &Path| {
+        let ix = Index::open_read(index).unwrap();
+        // A pooled connection: it has read, and holds the file's handles open.
+        ix.conn
+            .query_row("SELECT count(*) FROM meta", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+        std::sync::Arc::new(OneReader {
+            index: index.to_owned(),
+            conn: std::sync::Mutex::new(Some(ix.conn)),
+        })
+    };
+    let (mine, theirs) = (reader(&p), reader(&other));
+    for r in [&mine, &theirs] {
+        let weak = std::sync::Arc::downgrade(r);
+        readers::register(weak);
+    }
+    let before = file_key(&p).unwrap();
+    migrate::install(&p).unwrap();
+    assert_ne!(file_key(&p).unwrap(), before, "the new file is in");
+    assert!(!migrate::new_path(&p).exists());
+    assert!(
+        mine.conn.lock().unwrap().is_none(),
+        "the index's reader was closed"
+    );
+    assert!(
+        theirs.conn.lock().unwrap().is_some(),
+        "another index's reader stays open"
+    );
+}
+
+/// A reader this process can't close (one in another process, or a read in progress) makes the
+/// install wait and retry; once it lets go, the new file goes in. On Windows the first tries are
+/// refused as busy; Unix renames over the open file at once.
+#[test]
+fn install_waits_for_a_reader_that_lets_go() {
+    let d = tmp();
+    let p = old_and_new(d.path());
+    let held = Index::open_read(&p).unwrap();
+    held.conn
+        .query_row("SELECT count(*) FROM meta", [], |r| r.get::<_, i64>(0))
+        .unwrap();
+    let hold = std::time::Duration::from_millis(400);
+    let t = std::time::Instant::now();
+    let reader = std::thread::spawn(move || {
+        std::thread::sleep(hold);
+        drop(held);
+    });
+    let before = file_key(&p).unwrap();
+    migrate::install(&p).unwrap();
+    #[cfg(windows)]
+    assert!(
+        t.elapsed() >= hold,
+        "it waited for the reader: {:?}",
+        t.elapsed()
+    );
+    let _ = t;
+    reader.join().unwrap();
+    assert_ne!(file_key(&p).unwrap(), before, "the new file is in");
+    assert!(!migrate::new_path(&p).exists());
+}
+
+/// A reader that never lets go: after [`migrate::INSTALL_WAIT`] the install gives up with Busy,
+/// which says what to close, and the old index stays as it was.
+#[cfg(windows)]
+#[test]
+fn install_gives_up_busy_on_a_reader_that_stays() {
+    let d = tmp();
+    let p = old_and_new(d.path());
+    let held = Index::open_read(&p).unwrap();
+    let before = file_key(&p).unwrap();
+    let t = std::time::Instant::now();
+    let e = migrate::install(&p).unwrap_err();
+    assert!(matches!(e, StoreError::Busy { .. }), "{e}");
+    assert!(
+        t.elapsed() >= migrate::INSTALL_WAIT / 2,
+        "{:?}",
+        t.elapsed()
+    );
+    assert!(
+        e.action().contains("close the app and MCP clients"),
+        "{}",
+        e.action()
+    );
+    assert_eq!(file_key(&p).unwrap(), before);
+    let rows: i64 = held
+        .conn
+        .query_row("SELECT count(*) FROM meta", [], |r| r.get(0))
+        .unwrap();
+    assert!(rows > 0, "the reader still reads the old index");
+}

@@ -5,6 +5,7 @@
 //! takes, so the two never write together. Export writes the index as a SCIP file the `scip` CLI
 //! can read, beside its target and renamed into place.
 
+use crate::Shown;
 use std::fs::File;
 use std::io::{BufReader, BufWriter};
 use std::path::{Path, PathBuf};
@@ -48,14 +49,13 @@ pub fn import(
     commit: Option<&str>,
 ) -> Result<(), Report> {
     let index = index_path(dir)?;
-    let src =
-        File::open(file).map_err(|e| io_report(format!("can't open {}", file.display()), e))?;
+    let src = File::open(file).map_err(|e| io_report(format!("can't open {}", file.shown()), e))?;
     let meta = src
         .metadata()
-        .map_err(|e| io_report(format!("can't read {}", file.display()), e))?;
+        .map_err(|e| io_report(format!("can't read {}", file.shown()), e))?;
     if !meta.is_file() {
         return Err(fail(
-            format!("{} isn't a file", file.display()),
+            format!("{} isn't a file", file.shown()),
             "a SCIP index is one file, usually index.scip".into(),
             "pass the path of the file the indexer wrote",
             ExitCode::Usage,
@@ -98,13 +98,13 @@ pub fn import(
             let _ = ix.conn.execute_batch("ROLLBACK");
             return Err(match e {
                 ImportError::File(ScipError::TooLarge(what)) => fail(
-                    format!("{} is over a limit", file.display()),
+                    format!("{} is over a limit", file.shown()),
                     format!("it is over the limit on {what}"),
                     "a SCIP index over 512 MiB, or with documents past the caps, is refused",
                     ExitCode::Error,
                 ),
                 ImportError::File(e) => fail(
-                    format!("can't import {}", file.display()),
+                    format!("can't import {}", file.shown()),
                     sanitize(&e.to_string()).into_owned(),
                     "check that the file is an index.scip an indexer wrote",
                     ExitCode::Error,
@@ -158,7 +158,7 @@ pub fn export(
     tmp.push(".partial");
     let tmp = PathBuf::from(tmp);
     let sink =
-        File::create(&tmp).map_err(|e| io_report(format!("can't write {}", file.display()), e))?;
+        File::create(&tmp).map_err(|e| io_report(format!("can't write {}", file.shown()), e))?;
     let mut w = BufWriter::new(sink);
     let done = store.scip_export(repo, &at, &mut w);
     let r = match done {
@@ -176,12 +176,12 @@ pub fn export(
         .and_then(|()| std::fs::rename(&tmp, file));
     if let Err(e) = finish {
         let _ = std::fs::remove_file(&tmp);
-        return Err(io_report(format!("can't write {}", file.display()), e));
+        return Err(io_report(format!("can't write {}", file.shown()), e));
     }
     out.print(
         &format!(
             "wrote {}: {} documents, {} occurrences, {} bytes",
-            file.display(),
+            file.shown(),
             r.documents,
             r.occurrences,
             r.bytes

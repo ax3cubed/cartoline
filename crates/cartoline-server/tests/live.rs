@@ -85,6 +85,45 @@ fn two_requests_make_one_run_and_a_cancel_keeps_the_index_readable() {
     assert_eq!((extra.status, extra.code().as_str()), (400, "bad_request"));
 }
 
+/// The server's own reader pool keeps connections to the index open between requests, and Windows
+/// can't replace a file that is open. A rebuild closes this process's idle readers before it swaps
+/// the new file in, so it goes in while the app is open and reading, on every OS.
+#[test]
+fn a_rebuild_goes_in_while_the_server_holds_readers_open() {
+    let r = start();
+    let graph = format!("/api/v1/w/{}/graph", r.ws);
+    let before = get(&r, &graph);
+    assert_eq!(before.status, 200, "{}", before.body);
+    let generation: u64 = before.headers["cartoline-generation"].parse().unwrap();
+    // A stream keeps the ticker reading the index every second while the rebuild runs.
+    let mut ev = Events::open(&r);
+    ev.wait("freshness", 10);
+    let job = post(
+        &r,
+        &format!("/api/v1/w/{}/jobs", r.ws),
+        r#"{"kind":"rebuild","repo":null}"#,
+    );
+    assert_eq!(job.status, 200, "{}", job.body);
+    let id = job.json()["data"]["id"].as_str().unwrap().to_owned();
+    let t = Instant::now();
+    let done = loop {
+        let j = get(&r, &format!("/api/v1/jobs/{id}")).json();
+        if j["data"]["state"] != "running" && j["data"]["state"] != "queued" {
+            break j;
+        }
+        assert!(t.elapsed() < Duration::from_secs(120), "{j}");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(done["data"]["state"], "done", "{done}");
+    let after = get(&r, &graph);
+    assert_eq!(after.status, 200, "{}", after.body);
+    let now: u64 = after.headers["cartoline-generation"].parse().unwrap();
+    assert!(
+        now > generation,
+        "the rebuilt file is read: {generation} -> {now}"
+    );
+}
+
 #[test]
 fn at_most_16_streams() {
     let r = start();

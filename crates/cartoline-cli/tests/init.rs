@@ -71,6 +71,36 @@ fn init_logs_its_first_index_like_sync() {
     assert!(!files.is_empty(), "no log file in {}", logs.display());
 }
 
+/// Windows' `canonicalize` gives verbatim paths (`\\?\C:\…`); init's output names the folders as
+/// the user knows them, in the text and in the JSON, even when given a verbatim path.
+#[test]
+fn init_shows_paths_without_the_verbatim_prefix() {
+    let t = tempfile::tempdir().unwrap();
+    let acme = workspace(t.path());
+    let home = t.path().join("home");
+    let a = acme.display().to_string();
+    let plain = a.strip_prefix(r"\\?\").unwrap_or(&a).to_owned();
+    #[cfg(windows)]
+    assert_ne!(plain, a, "canonicalize gives a verbatim path on Windows");
+    let o = cartoline(&home, &["init", &a, "--yes"]);
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let text =
+        String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr);
+    assert!(!text.contains(r"\\?\"), "{text}");
+    assert!(text.contains(&plain), "{text}");
+    let o = cartoline(&home, &["init", &a, "--yes", "--json"]);
+    let v = json(&o);
+    let manifest = v["manifest"].as_str().unwrap();
+    assert!(manifest.starts_with(&plain), "{v}");
+    let index = v["index"].as_str().unwrap();
+    assert!(!index.starts_with(r"\\?\"), "{v}");
+}
+
 #[test]
 fn init_writes_the_manifest_registry_and_a_user_only_index() {
     let t = tempfile::tempdir().unwrap();

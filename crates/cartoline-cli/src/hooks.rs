@@ -13,6 +13,7 @@
 //! `sync --quiet --background`, which does the D2 lock try and returns; a checkout of files and a
 //! rebase in progress return before even that. Removing restores the hook's exact previous bytes.
 
+use crate::Shown;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -245,7 +246,7 @@ pub fn run(out: &Out, dir: &Path, action: crate::Setup) -> Result<(), Report> {
     let applied = cartoline_discovery::setup::locate(&data, dir)
         .map_err(|e| Report::from_error(&e))?
         .ok_or_else(|| Report {
-            what: format!("no workspace covers {}", dir.display()),
+            what: format!("no workspace covers {}", dir.shown()),
             why: "no `cartoline init` registered a repo containing this folder".into(),
             action: "run `cartoline init` in the workspace folder".into(),
             exit_code: ExitCode::Usage,
@@ -298,7 +299,7 @@ pub fn run(out: &Out, dir: &Path, action: crate::Setup) -> Result<(), Report> {
                         }
                     }
                     if refused.is_empty() {
-                        ("installed", h.display().to_string())
+                        ("installed", h.shown().to_string())
                     } else {
                         (
                             "refused",

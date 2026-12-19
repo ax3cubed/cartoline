@@ -4,6 +4,7 @@
 //! same manifest on another machine, asks again. A sync, MCP and the background refresh never write
 //! it.
 
+use crate::Shown;
 use std::path::Path;
 
 use cartoline_core::{ExitCode, Report};
@@ -83,7 +84,7 @@ pub fn run(out: &Out, dir: &Path, action: Action, name: Option<String>) -> Resul
     let applied = setup::locate(&data, dir)
         .map_err(|e| Report::from_error(&e))?
         .ok_or_else(|| Report {
-            what: format!("no workspace covers {}", dir.display()),
+            what: format!("no workspace covers {}", dir.shown()),
             why: "no `cartoline init` registered a repo containing this folder".into(),
             action: "run `cartoline init` in the workspace folder".into(),
             exit_code: ExitCode::Usage,
@@ -186,9 +187,9 @@ pub fn run(out: &Out, dir: &Path, action: Action, name: Option<String>) -> Resul
                     "allowed {} {}: it runs {} {} from {}, in a sandbox with no network and no writes",
                     d.name,
                     d.version,
-                    d.command.display(),
+                    d.command.shown(),
                     d.args.join(" "),
-                    d.dir.display()
+                    d.dir.shown()
                 ),
                 json!({ "name": d.name, "hash": d.hash, "command": d.command }),
             );

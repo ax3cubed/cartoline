@@ -2,6 +2,7 @@
 //! `[dir]` belongs to. A sync that finds another running sets the dirty flag and exits 0 (D2).
 //! `--background` asks for a sync and returns at once (IDX-15): what the git hooks run.
 
+use crate::Shown;
 use std::path::Path;
 
 use cartoline_core::{ExitCode, Report, logging, paths};
@@ -29,7 +30,7 @@ fn workspace(data: &Path, dir: &Path) -> Result<(String, Workspace), Report> {
     let applied = setup::locate(data, dir)
         .map_err(|e| Report::from_error(&e))?
         .ok_or_else(|| Report {
-            what: format!("no workspace covers {}", dir.display()),
+            what: format!("no workspace covers {}", dir.shown()),
             why: "no `cartoline init` registered a repo containing this folder".into(),
             action: "run `cartoline init` in the workspace folder".into(),
             exit_code: ExitCode::Usage,
@@ -86,9 +87,9 @@ pub fn run(out: &Out, dir: &Path, f: Flags, g: &Global) -> Result<(), Report> {
     let _guard = logging::init(&ws.dir.join("logs"), g.verbose).ok();
     let cache_path = paths::facts_cache(&data);
     let mut cache = FactCache::open(&cache_path).map_err(|e| Report {
-        what: format!("can't open the fact cache at {}", cache_path.display()),
+        what: format!("can't open the fact cache at {}", cache_path.shown()),
         why: e.to_string(),
-        action: format!("delete {}; it is only a cache", cache_path.display()),
+        action: format!("delete {}; it is only a cache", cache_path.shown()),
         exit_code: ExitCode::Error,
     })?;
     let opts = SyncOptions {
@@ -186,9 +187,9 @@ fn all(out: &Out, data: &Path, f: &Flags, g: &Global) -> Result<(), Report> {
     let _guard = logging::init(&data.join("logs"), g.verbose).ok();
     let cache_path = paths::facts_cache(data);
     let mut cache = FactCache::open(&cache_path).map_err(|e| Report {
-        what: format!("can't open the fact cache at {}", cache_path.display()),
+        what: format!("can't open the fact cache at {}", cache_path.shown()),
         why: e.to_string(),
-        action: format!("delete {}; it is only a cache", cache_path.display()),
+        action: format!("delete {}; it is only a cache", cache_path.shown()),
         exit_code: ExitCode::Error,
     })?;
     let opts = SyncOptions {

@@ -5,6 +5,7 @@
 //! the scrubbed error chain and counts. The chain is scrubbed again here and run through the
 //! provider-key Redactor. Nothing is sent; the command prints the path and the issue address.
 
+use crate::Shown;
 use std::path::Path;
 
 use cartoline_core::failure::{self, Record};
@@ -40,7 +41,7 @@ pub fn run(out: &Out) -> Result<(), Report> {
     let dir = data.join("reports");
     let file = dir.join(format!("{at}.md"));
     let io = |e: std::io::Error| Report {
-        what: format!("can't write the report in {}", dir.display()),
+        what: format!("can't write the report in {}", dir.shown()),
         why: e.to_string(),
         action: "check the folder's permissions and the free disk space".into(),
         exit_code: ExitCode::Error,
@@ -51,7 +52,7 @@ pub fn run(out: &Out) -> Result<(), Report> {
     out.print(
         &format!(
             "wrote {}\nlook it over, then attach it to an issue: {url}\nnothing was sent",
-            file.display()
+            file.shown()
         ),
         json!({ "report": file.to_string_lossy(), "issue_url": url }),
     );

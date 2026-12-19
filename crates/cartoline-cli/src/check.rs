@@ -5,6 +5,7 @@
 //! The statuses are the index's, written by the last sync. The file is read here too, so one that
 //! doesn't parse fails with its line, and so does an index that is behind the file.
 
+use crate::Shown;
 use std::path::Path;
 
 use cartoline_core::{ExitCode, Report};
@@ -31,7 +32,7 @@ pub fn run(out: &Out, dir: &Path, update_baseline: bool) -> Result<(), Report> {
     let applied = setup::locate(&data, dir)
         .map_err(|e| Report::from_error(&e))?
         .ok_or_else(|| Report {
-            what: format!("no workspace covers {}", dir.display()),
+            what: format!("no workspace covers {}", dir.shown()),
             why: "no `cartoline init` registered a repo containing this folder".into(),
             action: "run `cartoline init` in the workspace folder".into(),
             exit_code: ExitCode::Usage,
@@ -142,7 +143,7 @@ pub fn run(out: &Out, dir: &Path, update_baseline: bool) -> Result<(), Report> {
         out.print(
             &format!(
                 "wrote {}: {} violations, {} fixed ones dropped",
-                rep.baseline_path.display(),
+                rep.baseline_path.shown(),
                 b.violations.len(),
                 rep.fixed.len()
             ),
@@ -271,7 +272,7 @@ fn rules_json(rep: &rules::Report) -> Vec<serde_json::Value> {
 fn write_baseline(path: &Path, text: &str) -> Result<(), Report> {
     let io = |e: std::io::Error| {
         fail(
-            format!("can't write {}", path.display()),
+            format!("can't write {}", path.shown()),
             e.to_string(),
             "check the folder's permissions",
         )

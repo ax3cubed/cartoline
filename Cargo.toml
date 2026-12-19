@@ -25,6 +25,8 @@ cartoline-query = { path = "crates/cartoline-query", version = "=0.3.0" }
 cartoline-server = { path = "crates/cartoline-server", version = "=0.3.0" }
 
 clap = { version = "4.6.9", features = ["derive"] }
+# Display only: drops the `\\?\` prefix canonicalize gives on Windows (already in the lock via gix).
+dunce = "1.0.5"
 # The binary's allocator (SRV-31): glibc malloc kept a sync's freed heap in each of its arenas.
 mimalloc = { version = "=0.1.52", default-features = false }
 schemars = "1.2.3"
