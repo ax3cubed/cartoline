@@ -24,6 +24,7 @@ pub mod derived;
 pub mod facts;
 pub mod hash;
 pub mod migrate;
+pub mod readers;
 pub mod search;
 pub mod writer;
 
@@ -108,7 +109,9 @@ impl Explain for StoreError {
                 _ => "it was written by a newer Cartoline".into(),
             },
             Self::Busy { .. } => {
-                "another process still has it open, and Windows can't replace an open file".into()
+                "another process still has it open after waiting, and Windows can't replace an \
+                 open file"
+                    .into()
             }
             Self::Sqlite { source, .. } => source.to_string(),
             Self::Io { source, .. } => source.to_string(),
@@ -120,9 +123,9 @@ impl Explain for StoreError {
             Self::NotAnIndex { .. } => "open an index.cartoline file".into(),
             Self::Damaged { .. } | Self::ReadOnly { .. } => "cartoline index --rebuild".into(),
             Self::TooNew { .. } => "upgrade Cartoline to the latest version".into(),
-            Self::Busy { .. } => {
-                "close the app and MCP clients of this workspace, then retry".into()
-            }
+            Self::Busy { .. } => "close the app and MCP clients of this workspace (or wait until \
+                 they have been idle a few seconds), then retry"
+                .into(),
             Self::Sqlite { .. } | Self::Io { .. } => {
                 "check the disk and the folder's permissions".into()
             }

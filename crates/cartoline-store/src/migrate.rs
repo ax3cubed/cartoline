@@ -508,9 +508,28 @@ pub fn remove_leftover(index: &Path) -> Result<(), StoreError> {
 /// checkpointed, best effort, so no committed frame lives only in its -wal; then its logs are
 /// removed; then the new file is renamed in and the folder fsynced. A reader that lands in between
 /// sees a complete old file or the new one. Connections already open keep their own handles.
+///
+/// This process's idle readers of `index` are closed first. On Windows an open reader refuses the
+/// swap ([`StoreError::Busy`]), so a busy install is retried, the readers released again each time,
+/// for up to [`INSTALL_WAIT`]: long enough for a read in progress to end and for another process's
+/// idle connections to close ([`crate::readers::IDLE`]).
 pub fn install(index: &Path) -> Result<(), StoreError> {
-    install_with(index, || {})
+    let give_up = std::time::Instant::now() + INSTALL_WAIT;
+    let mut wait = std::time::Duration::from_millis(50);
+    loop {
+        crate::readers::release(index);
+        match install_with(index, || {}) {
+            Err(StoreError::Busy { .. }) if std::time::Instant::now() + wait < give_up => {
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(std::time::Duration::from_secs(1));
+            }
+            done => return done,
+        }
+    }
 }
+
+/// How long [`install`] retries while readers hold the index open.
+pub const INSTALL_WAIT: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// [`install`], running `between` after the old logs are gone and before the rename (tests).
 pub(crate) fn install_with(index: &Path, between: impl FnOnce()) -> Result<(), StoreError> {

@@ -194,6 +194,57 @@ fn a_rebuilt_file_is_picked_up_without_a_restart() {
     }
 }
 
+/// A rebuild installed in this process while the pool holds idle connections to the index goes in
+/// on every OS: the install closes them (Windows can't replace an open file) and the pool reopens
+/// on its next read.
+#[test]
+fn an_install_in_this_process_closes_the_pool_and_it_reopens() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("index.cartoline");
+    drop(empty_index(&path, 1));
+    let store = Store::open_path(&path).unwrap();
+    // Several connections, all idle once the snapshots end.
+    let n = store.size().min(3);
+    let snaps: Vec<_> = (0..n)
+        .map(|_| store.snapshot(Limits::default()).unwrap())
+        .collect();
+    assert!(snaps.iter().all(|s| s.generation == 1));
+    drop(snaps);
+    assert_eq!(store.open_connections(), n);
+
+    drop(empty_index(&cartoline_store::migrate::new_path(&path), 7));
+    cartoline_store::migrate::install(&path).unwrap();
+    assert_eq!(
+        store.open_connections(),
+        0,
+        "the idle connections were closed"
+    );
+    assert_eq!(store.snapshot(Limits::default()).unwrap().generation, 7);
+    assert_eq!(store.open_connections(), 1);
+}
+
+/// Connections idle past the limit are closed, so a long-lived reader in another process lets go
+/// of the file; the pool opens a new one on its next read.
+#[test]
+fn idle_connections_are_closed_and_reopened_on_demand() {
+    use cartoline_store::readers::Readers;
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("index.cartoline");
+    drop(empty_index(&path, 1));
+    let store = Store::open_path(&path).unwrap();
+    drop(store.snapshot(Limits::default()).unwrap());
+    store.shared.close_idle_for(Duration::from_secs(3600));
+    assert_eq!(store.open_connections(), 1, "used just now: kept");
+    let lent = store.snapshot(Limits::default()).unwrap();
+    store.shared.close_idle_for(Duration::ZERO);
+    assert_eq!(store.open_connections(), 1, "one in use is never closed");
+    drop(lent);
+    store.shared.close_idle_for(Duration::ZERO);
+    assert_eq!(store.open_connections(), 0);
+    assert_eq!(store.snapshot(Limits::default()).unwrap().generation, 1);
+    assert_eq!(store.open_connections(), 1);
+}
+
 #[test]
 fn a_missing_or_foreign_workspace_is_not_found_and_names_no_path() {
     let d = tempfile::tempdir().unwrap();

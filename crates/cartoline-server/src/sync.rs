@@ -427,7 +427,12 @@ fn install_rebuilt(dir: &Path, built: &Path, index: &Path) -> Result<(), Problem
     };
     std::fs::rename(built, cartoline_store::migrate::new_path(index))
         .map_err(|e| failed(e.to_string()))?;
-    cartoline_store::migrate::install(index).map_err(|e| failed(e.to_string()))
+    // The install closes this server's idle readers of the index first; they reopen on the next
+    // read. One still open in another process is Busy, which says what to close.
+    cartoline_store::migrate::install(index).map_err(|e| match e {
+        cartoline_store::StoreError::Busy { .. } => problem(&e),
+        _ => failed(e.to_string()),
+    })
 }
 
 fn generation(index: &Path) -> u64 {

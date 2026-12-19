@@ -4,6 +4,10 @@
 //! format gate. A [`Snapshot`] is one read transaction: everything read through it comes from one
 //! generation. No snapshot outlives its [`Limits::deadline`], so a reader never holds the WAL open
 //! for long (B2).
+//!
+//! The pool registers with [`cartoline_store::readers`]: a connection idle for
+//! [`cartoline_store::readers::IDLE`] is closed, and installing a rebuilt or migrated index in this
+//! process closes the idle ones first, since Windows can't replace a file that is open.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -45,10 +49,8 @@ impl Default for Limits {
 
 /// One workspace's index, shared by every request.
 pub struct Store {
-    path: PathBuf,
+    pub(crate) shared: Arc<Shared>,
     size: usize,
-    pool: Mutex<Pool>,
-    freed: Condvar,
     /// The graph of the last generation read, built on first use (SRV-11).
     graph: Mutex<Option<Arc<Adjacency>>>,
     /// The last few graph slices, by generation and request (SRV-04's cached mark).
@@ -60,6 +62,48 @@ pub struct Store {
 type SliceKey = (u64, u64, String);
 /// Slices kept: a map open at a few dates and levels.
 const SLICES: usize = 8;
+
+/// The connections, shared with the registry of open readers.
+pub(crate) struct Shared {
+    path: PathBuf,
+    pool: Mutex<Pool>,
+    freed: Condvar,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Pool> {
+        // A panic while holding the lock leaves the pool consistent: every field is set in one step.
+        self.pool.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+impl cartoline_store::readers::Readers for Shared {
+    fn index(&self) -> &Path {
+        &self.path
+    }
+
+    fn close_idle(&self) {
+        let mut pool = self.lock();
+        // Connections lent out now are of the old epoch, so they close when given back.
+        pool.epoch += 1;
+        pool.open -= pool.idle.len();
+        pool.idle.clear();
+        drop(pool);
+        self.freed.notify_all();
+    }
+
+    fn close_idle_for(&self, idle: Duration) {
+        let mut pool = self.lock();
+        let before = pool.idle.len();
+        pool.idle.retain(|p| p.since.elapsed() < idle);
+        let closed = before - pool.idle.len();
+        pool.open -= closed;
+        drop(pool);
+        if closed > 0 {
+            self.freed.notify_all();
+        }
+    }
+}
 
 struct Pool {
     idle: Vec<Pooled>,
@@ -74,6 +118,8 @@ struct Pool {
 struct Pooled {
     conn: Connection,
     epoch: u64,
+    /// When it was last given back.
+    since: Instant,
 }
 
 /// What identifies the file on disk, so a rebuild renamed into place is noticed (B2).
@@ -125,9 +171,8 @@ impl Store {
         let file = file_id(path);
         let ix = Index::open_read(path)?;
         let state = ix.state;
-        let store = Self {
+        let shared = Arc::new(Shared {
             path: path.to_owned(),
-            size,
             pool: Mutex::new(Pool {
                 idle: Vec::new(),
                 open: 1,
@@ -136,6 +181,12 @@ impl Store {
                 state,
             }),
             freed: Condvar::new(),
+        });
+        let weak = Arc::downgrade(&shared);
+        cartoline_store::readers::register(weak);
+        let store = Self {
+            shared,
+            size,
             graph: Mutex::new(None),
             slices: Mutex::new(Vec::new()),
             csr: Mutex::default(),
@@ -143,6 +194,7 @@ impl Store {
         store.lock().idle.push(Pooled {
             conn: tune(ix.conn)?,
             epoch: 0,
+            since: Instant::now(),
         });
         Ok(store)
     }
@@ -158,8 +210,12 @@ impl Store {
     }
 
     fn lock(&self) -> MutexGuard<'_, Pool> {
-        // A panic while holding the lock leaves the pool consistent: every field is set in one step.
-        self.pool.lock().unwrap_or_else(|p| p.into_inner())
+        self.shared.lock()
+    }
+
+    /// Connections open now, idle or lent out.
+    pub fn open_connections(&self) -> usize {
+        self.lock().open
     }
 
     /// Begins one read transaction. Waits for a free connection until the deadline.
@@ -180,7 +236,8 @@ impl Store {
 
     fn acquire(&self, deadline: Instant) -> Result<Pooled, QueryError> {
         let mut pool = self.lock();
-        let now = file_id(&self.path);
+        let path = &self.shared.path;
+        let now = file_id(path);
         if now.is_some() && now != pool.file {
             tracing::info!("index file replaced; reopening the reader pool");
             pool.epoch += 1;
@@ -196,7 +253,7 @@ impl Store {
                 pool.open += 1;
                 let epoch = pool.epoch;
                 drop(pool);
-                let opened = Index::open_read(&self.path)
+                let opened = Index::open_read(path)
                     .map_err(QueryError::from)
                     .and_then(|ix| {
                         let state = ix.state;
@@ -206,11 +263,15 @@ impl Store {
                 return match opened {
                     Ok((conn, state)) => {
                         pool.state = state;
-                        Ok(Pooled { conn, epoch })
+                        Ok(Pooled {
+                            conn,
+                            epoch,
+                            since: Instant::now(),
+                        })
                     }
                     Err(e) => {
                         pool.open -= 1;
-                        self.freed.notify_one();
+                        self.shared.freed.notify_one();
                         Err(e)
                     }
                 };
@@ -220,6 +281,7 @@ impl Store {
                 return Err(QueryError::Timeout);
             }
             pool = self
+                .shared
                 .freed
                 .wait_timeout(pool, left)
                 .unwrap_or_else(|p| p.into_inner())
@@ -227,15 +289,16 @@ impl Store {
         }
     }
 
-    fn release(&self, p: Pooled) {
+    fn release(&self, mut p: Pooled) {
         let mut pool = self.lock();
         if p.epoch == pool.epoch {
+            p.since = Instant::now();
             pool.idle.push(p);
         } else {
             pool.open -= 1;
         }
         drop(pool);
-        self.freed.notify_one();
+        self.shared.freed.notify_one();
     }
 }
 
