@@ -169,7 +169,8 @@ pub fn normalise_path(raw: &str, route: bool) -> Vec<Seg> {
         let p = p.trim_start_matches('^').trim_end_matches('$');
         for s in p.split('/').filter(|s| !s.is_empty()) {
             if is_plain(s) {
-                segs.push(Seg::Lit(s.to_owned()));
+                // Through `classify`, so a format verb (`%d`) is `{}` here as on a re-read.
+                segs.push(classify(s));
             } else {
                 segs.push(Seg::Rest);
                 break;

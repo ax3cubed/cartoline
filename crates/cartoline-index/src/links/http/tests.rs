@@ -358,6 +358,16 @@ fn pattern() -> impl Strategy<Value = String> {
     ]
 }
 
+/// Regression: an anchored pattern whose plain segment is a format verb (`%d`) came out as a
+/// literal, and `/%d` then normalised to `/{}`.
+#[test]
+fn anchored_format_verb_is_idempotent() {
+    for t in [normalise("", "%d$#"), normalise_route("", "%d$#")] {
+        assert_eq!(normalise(&t.method, &t.path()), t);
+        assert_eq!(normalise_route(&t.method, &t.path()), t);
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(2000))]
 
