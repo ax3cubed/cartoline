@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- Import resolution now uses `oxc_resolver` 11.25.0. A file that no tsconfig lists, because `exclude` leaves it out or because it is a `.js` file without `allowJs`, still gets no tsconfig `paths`; 11.25 would otherwise give it the nearest tsconfig.
+
 ### Fixed
 
 - Applying corrections no longer fails with `UNIQUE constraint failed: link.kind, link.src, link.dst` when two retargets from one file swap links or one moves into the slot another left. Undoing the last apply now sets every changed link aside before restoring it.
