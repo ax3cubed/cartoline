@@ -36,6 +36,11 @@ dunce.workspace = true
 mimalloc.workspace = true
 serde_json.workspace = true
 
+# SRV-31: on glibc, mimalloc also takes malloc and free, so the C code (SQLite, tree-sitter) stops
+# keeping freed memory in up to 8 glibc arenas per core. Not on macOS, Windows or musl.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+mimalloc = { workspace = true, features = ["override"] }
+
 [dev-dependencies]
 # HD-11 generates its rejection tests from the route table; HD-06 compares fact hashes.
 cartoline-fixtures = { path = "../../fixtures/gen" }
