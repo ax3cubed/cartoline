@@ -41,7 +41,9 @@ max_seconds = 120 # 72 to 114 s on the runner; 60 s proposed (IDX-28), met on an
 max_rss_mb = 1024
 max_index_mb_per_1000 = 120
 min_parse_coverage_pct = 90
-fact_hash = ""
+# Same on the runner and an Apple M4 since work budgets replaced wall-clock ones; oxc_resolver
+# 11.25 set it here (470 fewer unresolved imports, none newly unresolved).
+fact_hash = "sha256:f33e3d718dfa0d0497c89d2f7092267a7527e571188afd678f4073b5eb96cd41"
 
 [[row]]
 name = "kubernetes"
