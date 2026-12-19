@@ -199,7 +199,7 @@ pub fn options() -> ResolveOptions {
             .map(String::from)
             .to_vec(),
         main_fields: vec!["types".into(), "module".into(), "main".into()],
-        tsconfig: Some(TsconfigDiscovery::Auto),
+        tsconfig: Some(TsconfigDiscovery::AutoStrict),
         builtin_modules: true,
         ..ResolveOptions::default()
     }

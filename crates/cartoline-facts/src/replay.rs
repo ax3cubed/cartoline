@@ -157,11 +157,12 @@ struct TsLookup {
     shared: bool,
 }
 
-/// What a resolution reads of the tsconfig it is given. With `TsconfigDiscovery::Auto`,
-/// oxc_resolver 11.24 (pinned) reads only `compilerOptions` after discovery: `paths` and `baseUrl`
-/// (with the base they were declared against) and `rootDirs`. `allowJs`, `outDir` and
-/// `declarationDir`, the other options the replay serves, only decide which tsconfig owns a file,
-/// which discovery has already settled, so they are left out. Which file it came from, `files`,
+/// What a resolution reads of the tsconfig it is given. With `TsconfigDiscovery::AutoStrict`,
+/// oxc_resolver 11.25 (pinned) reads only `compilerOptions` after discovery: `paths` and `baseUrl`
+/// (with the base they were declared against), `rootDirs`, `customConditions` and
+/// `moduleSuffixes`. `allowJs`, `outDir` and `declarationDir`, the other options the replay
+/// serves, only decide which tsconfig owns a file, which discovery has already settled, so they
+/// are left out. Which file it came from, `files`,
 /// `include`, `exclude` and `references` are left out for the same reason.
 fn projection(found: &Result<Option<Arc<TsConfig>>, ResolveError>) -> Arc<str> {
     match found {
@@ -238,7 +239,10 @@ pub fn resolve_options() -> ResolveOptions {
             .map(String::from)
             .to_vec(),
         main_fields: vec!["types".into(), "module".into(), "main".into()],
-        tsconfig: Some(TsconfigDiscovery::Auto),
+        // Every file is an entry point here, so a file no tsconfig lists (excluded, or a .js file
+        // without allowJs) gets no tsconfig, as tsserver does. Since 11.25, plain `Auto` hands
+        // such a file the nearest tsconfig instead.
+        tsconfig: Some(TsconfigDiscovery::AutoStrict),
         builtin_modules: true,
         ..ResolveOptions::default()
     }

@@ -10,7 +10,7 @@ description = "IDX-02 spike: gix walk and renames against git and libgit2, oxc_r
 gix = { version = "=0.90.0", default-features = false, features = ["max-performance", "blob-diff", "revision", "sha1"] }
 # libgit2 is a comparison baseline only (B7 rejects it for the product). No network features.
 git2 = { version = "=0.21.0", default-features = false }
-oxc_resolver = "=11.24.3"
+oxc_resolver = "=11.25.0"
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
 serde_json = "1"
 regex = "1"
