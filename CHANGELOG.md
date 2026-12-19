@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - `cartoline agents install` no longer crashes on a malformed TOML config that made `toml_edit` 0.25.21 panic; it now needs 0.25.22, which fixes it.
 - On Windows, a rebuild or format migration no longer fails as busy while the app or an MCP server has the workspace open. The server closes its own idle readers before swapping the new index in and retries for a few seconds, and readers close connections idle for 5 seconds, so other processes let go too; if one still holds the file, the error says what to close.
 - On Windows, the command-line program no longer shows paths with the `\\?\` prefix.
+- A route pattern anchored with `$` whose segment is a format verb, such as `%d$`, now normalises to `/{}` instead of the literal `/%d`, so normalising twice gives the same template.
 
 ## [0.3.0] - 2026-12-18
 
