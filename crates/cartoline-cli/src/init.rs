@@ -1,6 +1,7 @@
 //! `cartoline init`: find the workspace, show what will be indexed and skipped, write
 //! cartoline.yaml, record the workspace in the registry, then build the first index.
 
+use crate::Shown;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
@@ -58,7 +59,7 @@ fn listing(plan: &Plan) -> String {
             .map(|r| r.scopes.len().max(1))
             .sum::<usize>()
             + plan.resolution.skipped.len();
-        s.push_str(&format!("Found {} with {n} folders.\n", f.display()));
+        s.push_str(&format!("Found {} with {n} folders.\n", f.shown()));
     }
     for (r, p) in entries(plan) {
         let name = match &r.display {
@@ -117,7 +118,7 @@ pub fn run(out: &Out, dir: &Path, no_index: bool, g: &Global) -> Result<(), Repo
     // The first index is the longest write this command does: its warnings (a resumed run, a
     // checkpoint that fell back) go to the workspace's log as `sync`'s do, and to stderr with -v.
     let _log = logging::init(&applied.workspace_dir.join("logs"), g.verbose).ok();
-    let mut done = vec![format!("✓ wrote {}", plan.manifest_path.display())];
+    let mut done = vec![format!("✓ wrote {}", plan.manifest_path.shown())];
     let mut index = None;
     if index_now {
         let ws = Workspace {
@@ -181,9 +182,9 @@ pub fn run(out: &Out, dir: &Path, no_index: bool, g: &Global) -> Result<(), Repo
         };
         let cache_path = paths::facts_cache(&data);
         let mut cache = FactCache::open(&cache_path).map_err(|e| Report {
-            what: format!("can't open the fact cache at {}", cache_path.display()),
+            what: format!("can't open the fact cache at {}", cache_path.shown()),
             why: e.to_string(),
-            action: format!("delete {}; it is only a cache", cache_path.display()),
+            action: format!("delete {}; it is only a cache", cache_path.shown()),
             exit_code: cartoline_core::ExitCode::Error,
         })?;
         match sync(&ws, &SyncOptions::default(), &mut cache).map_err(|e| report(&e))? {
@@ -191,7 +192,7 @@ pub fn run(out: &Out, dir: &Path, no_index: bool, g: &Global) -> Result<(), Repo
                 "✓ indexed {} commits in {} ms\n  {}",
                 s.steps,
                 s.total_ms,
-                applied.index.display()
+                applied.index.shown()
             )),
             SyncOutcome::AlreadyRunning => {
                 done.push("a sync is already running; it will include this workspace".into())
@@ -203,9 +204,9 @@ pub fn run(out: &Out, dir: &Path, no_index: bool, g: &Global) -> Result<(), Repo
     }
     // A fresh init leaves no group- or world-readable file in the data folder (phase 2 exit gate).
     paths::make_private(&data).map_err(|e| Report {
-        what: format!("can't make {} user-only", data.display()),
+        what: format!("can't make {} user-only", data.shown()),
         why: e.to_string(),
-        action: format!("run `chmod -R go-rwx {}`", data.display()),
+        action: format!("run `chmod -R go-rwx {}`", data.shown()),
         exit_code: cartoline_core::ExitCode::Error,
     })?;
 

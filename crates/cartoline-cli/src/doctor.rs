@@ -7,6 +7,7 @@
 //! the agents' files need `agents install`'s preview, so that one is printed, never run. The exit
 //! code is 1 when any check fails.
 
+use crate::Shown;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -148,7 +149,7 @@ impl Check for WorkspaceFile<'_> {
     fn run(&self) -> Outcome {
         let Some(ws) = &self.0.ws else {
             return warn(
-                format!("no workspace covers {}", self.1.display()),
+                format!("no workspace covers {}", self.1.shown()),
                 format!("cartoline init {}", shell_word(self.1)),
             );
         };
@@ -229,7 +230,7 @@ impl Check for Repo<'_> {
             return fail(
                 format!(
                     "{} isn't a git repo any more; init reads the workspace again and registers the repos it finds",
-                    p.display()
+                    p.shown()
                 ),
                 format!("cartoline init {}", shell_word(dir)),
             );
@@ -240,7 +241,7 @@ impl Check for Repo<'_> {
                 format!("git -C {} fetch --unshallow", shell_word(p)),
             );
         }
-        Outcome::Pass(p.display().to_string())
+        Outcome::Pass(p.shown().to_string())
     }
 }
 
@@ -274,7 +275,7 @@ impl Check for Index<'_> {
                 cartoline_store::State::Current => Outcome::Pass(format!(
                     "format {} at {}",
                     cartoline_store::FORMAT_VERSION,
-                    path.display()
+                    path.shown()
                 )),
                 cartoline_store::State::NeedsMigrate => {
                     warn("the index was written by an older Cartoline", sync)
@@ -326,7 +327,7 @@ impl Check for Hooks<'_> {
             let bin = line_binary(l).unwrap_or_default();
             let why = format!(
                 "the hooks run {bin}, not this binary ({})",
-                self.0.exe.display()
+                self.0.exe.shown()
             );
             return if Path::new(&bin).is_file() {
                 Outcome::Warn {
@@ -368,7 +369,7 @@ impl Check for Schedule<'_> {
         }
         let why = format!(
             "{job} runs {stored}, not this binary ({})",
-            self.0.exe.display()
+            self.0.exe.shown()
         );
         let fix = || Some(vec!["schedule".to_owned(), "hourly".into()]);
         if Path::new(&stored).is_file() {

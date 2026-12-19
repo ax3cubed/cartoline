@@ -4,6 +4,7 @@
 //! hash and compares it with the one stored at the last sync. The hash proves equal facts, not
 //! where they came from.
 
+use crate::Shown;
 use std::path::Path;
 
 use cartoline_core::{ExitCode, Report, paths};
@@ -28,7 +29,7 @@ pub fn run(out: &Out, dir: &Path, other: Option<&Path>) -> Result<(), Report> {
         None => {
             let ix = Index::open_read(&ours).map_err(err)?;
             let sql = |e: cartoline_store::rusqlite::Error| Report {
-                what: format!("can't read {}", ours.display()),
+                what: format!("can't read {}", ours.shown()),
                 why: format!("{e}"),
                 action: "cartoline index --rebuild".into(),
                 exit_code: ExitCode::Error,
@@ -49,7 +50,7 @@ pub fn run(out: &Out, dir: &Path, other: Option<&Path>) -> Result<(), Report> {
             // The hash is stored when a sync completes; mid-sync it describes fewer facts.
             if meta("state")?.as_deref() != Some("complete") {
                 return Err(Report {
-                    what: format!("{} is part way through a sync", ours.display()),
+                    what: format!("{} is part way through a sync", ours.shown()),
                     why: "its stored hash is written when a sync completes".into(),
                     action: "run `cartoline verify` again once `cartoline status` says current"
                         .into(),
@@ -68,7 +69,7 @@ pub fn run(out: &Out, dir: &Path, other: Option<&Path>) -> Result<(), Report> {
             }
         }
     };
-    let against = other.map_or_else(|| "its stored hash".into(), |p| p.display().to_string());
+    let against = other.map_or_else(|| "its stored hash".into(), |p| p.shown().to_string());
     match &v.first_difference {
         None => {
             out.print(
@@ -78,7 +79,7 @@ pub fn run(out: &Out, dir: &Path, other: Option<&Path>) -> Result<(), Report> {
             Ok(())
         }
         Some(section) => Err(Report {
-            what: format!("{} and {against} hold different facts", ours.display()),
+            what: format!("{} and {against} hold different facts", ours.shown()),
             why: format!(
                 "the first difference is in {section} ({} against {})",
                 v.ours, v.theirs

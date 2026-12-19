@@ -349,6 +349,7 @@ dependencies = [
  "cartoline-server",
  "cartoline-store",
  "clap",
+ "dunce",
  "insta",
  "mimalloc",
  "proptest",

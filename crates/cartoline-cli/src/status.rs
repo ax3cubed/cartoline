@@ -3,6 +3,7 @@
 //! `--line` is one line of counts and fixed words for a SessionStart hook (F8: no repo or branch
 //! names, since it is loaded into every agent session).
 
+use crate::Shown;
 use std::path::Path;
 
 use cartoline_core::{ExitCode, Report};
@@ -105,7 +106,7 @@ fn find(
     let applied = setup::locate(data, dir)
         .map_err(|e| Report::from_error(&e))?
         .ok_or_else(|| Report {
-            what: format!("no workspace covers {}", dir.display()),
+            what: format!("no workspace covers {}", dir.shown()),
             why: "no `cartoline init` registered a repo containing this folder".into(),
             action: "run `cartoline init` in the workspace folder".into(),
             exit_code: ExitCode::Usage,

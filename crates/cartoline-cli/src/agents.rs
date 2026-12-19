@@ -5,6 +5,7 @@
 //! `remove` takes Cartoline out of every agent's files. Each change is shown as a diff and
 //! confirmed first (E3), unless `--yes`.
 
+use crate::Shown;
 use std::path::{Path, PathBuf};
 
 use cartoline_core::{ExitCode, Report};
@@ -131,7 +132,7 @@ pub fn run(
             (_, None) => "deleted",
             _ => "updated",
         };
-        text += &format!("{verb} {} ({})\n", c.path.display(), c.agent.name());
+        text += &format!("{verb} {} ({})\n", c.path.shown(), c.agent.name());
     }
     out.print(
         &text,

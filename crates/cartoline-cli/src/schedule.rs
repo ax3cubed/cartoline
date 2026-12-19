@@ -10,6 +10,7 @@
 //!
 //! `status` compares the binary path stored in the job with this binary, so a moved binary shows.
 
+use crate::Shown;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -149,7 +150,7 @@ pub(crate) fn installed() -> Option<(String, String)> {
         let start = text.find("<array>\n    <string>")? + "<array>\n    <string>".len();
         let end = text[start..].find("</string>")? + start;
         Some((
-            p.display().to_string(),
+            p.shown().to_string(),
             text[start..end]
                 .replace("&lt;", "<")
                 .replace("&gt;", ">")
@@ -177,7 +178,7 @@ pub(crate) fn installed() -> Option<(String, String)> {
                 .split('\'')
                 .next()?
                 .to_owned();
-            return Some((unit.display().to_string(), exe));
+            return Some((unit.shown().to_string(), exe));
         }
         let out = Command::new("crontab").arg("-l").output().ok()?;
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -355,7 +356,7 @@ pub fn run(out: &Out, action: crate::Schedule) -> Result<(), Report> {
                     if stale {
                         text += &format!(
                             "\n✗ it runs {stored}, not this binary ({}); run `cartoline schedule hourly`",
-                            exe.display()
+                            exe.shown()
                         );
                     }
                     out.print(&text, json!({ "schedule": "hourly", "job": job, "binary": stored, "stale": stale }));
