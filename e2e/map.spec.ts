@@ -38,18 +38,26 @@ test("modes: Network, Adaptive and Ontology keep the same nodes in other places"
 
 test("level of detail: the Detail menu sets services, modules or files", async ({ page, go }) => {
   await go("/");
+  // The menu is in the toolbar before the map is drawn; while the map is still opening there are no nodes at all, so
+  // "no modules" would pass and "services" would count 0. The map's own label says which level it has drawn.
+  const map = (level: string) => page.getByRole("group", { name: new RegExp(`^Network map, ${level} visible`) });
+  await expect(map("modules")).toBeVisible();
   const detail = page.getByRole("combobox", { name: "Level of detail" });
   await detail.selectOption("service");
+  await expect(map("services")).toBeVisible();
   await expect(node(page, "module")).toHaveCount(0);
-  expect(await node(page, "service").count()).toBeGreaterThan(1);
+  await expect.poll(() => node(page, "service").count()).toBeGreaterThan(1);
   await detail.selectOption("file");
+  await expect(map("files")).toBeVisible();
   await expect(node(page, "file").first()).toBeVisible();
   await detail.selectOption("auto");
-  await expect(page.getByRole("group", { name: /Network map, modules visible/ })).toBeVisible();
+  await expect(map("modules")).toBeVisible();
 });
 
 test("a +N aggregate on a module opens its files in place", async ({ page, go }) => {
   await go("/");
+  // the same race as above: counted while the map is still opening, "before" would be 0
+  await expect(page.getByRole("group", { name: /^Network map, modules visible/ })).toBeVisible();
   const before = await node(page, "file").count();
   const agg = svg(page).getByRole("button", { name: /^\+\d+ files in / }).first();
   await expect(agg).toBeVisible();
