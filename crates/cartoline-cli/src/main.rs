@@ -43,6 +43,12 @@ use crate::output::Out;
 /// heap climbed ~35 MB per sync for the first ~30 syncs (0.6 GB to 1.9 GB on 4 cores); with
 /// MALLOC_ARENA_MAX=2 it stayed flat, so it was retention, not a leak. Under mimalloc the heap
 /// holds at 0.4 to 0.76 GB over 90 syncs, reads run ~20% faster, and a cold index is faster too.
+///
+/// That left the C code's heap (SQLite's page caches and schemas, tree-sitter's trees) in glibc's
+/// arenas, where it crept ~5 MB a minute under the soak; on glibc the `override` feature (see
+/// Cargo.toml) gives mimalloc malloc and free too. And mimalloc built with `no_thp` doesn't ask
+/// for transparent huge pages: on a runner with THP in madvise mode, 60 to 320 MB of the heap sat
+/// in huge pages that stay resident whole however little of them is in use.
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

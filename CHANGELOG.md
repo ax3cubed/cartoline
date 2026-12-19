@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - On Windows, a rebuild or format migration no longer fails as busy while the app or an MCP server has the workspace open. The server closes its own idle readers before swapping the new index in and retries for a few seconds, and readers close connections idle for 5 seconds, so other processes let go too; if one still holds the file, the error says what to close.
 - On Windows, the command-line program no longer shows paths with the `\\?\` prefix.
 - A route pattern anchored with `$` whose segment is a format verb, such as `%d$`, now normalises to `/{}` instead of the literal `/%d`, so normalising twice gives the same template.
+- On Linux, `cartoline serve` no longer slowly gains memory under load. SQLite and the parsers now share the server's allocator instead of glibc's, which kept their freed memory, and the allocator no longer asks for transparent huge pages, which kept partly used memory resident.
 
 ## [0.3.0] - 2026-12-18
 

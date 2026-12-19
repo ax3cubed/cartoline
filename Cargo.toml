@@ -28,7 +28,8 @@ clap = { version = "4.6.9", features = ["derive"] }
 # Display only: drops the `\\?\` prefix canonicalize gives on Windows (already in the lock via gix).
 dunce = "1.0.5"
 # The binary's allocator (SRV-31): glibc malloc kept a sync's freed heap in each of its arenas.
-mimalloc = { version = "=0.1.52", default-features = false }
+# `no_thp`: no MADV_HUGEPAGE on its arenas, so a huge page doesn't hold freed memory resident.
+mimalloc = { version = "=0.1.52", default-features = false, features = ["no_thp"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = "1.0.154"
