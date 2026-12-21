@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Changed
+
+- The install steps add `brew trust ax3cubed/tap`, which Homebrew 7 needs before it installs from
+  a third-party tap.
+- The `cartoline-cli` crate and the Homebrew formula describe the product instead of the crate's
+  internals.
+
 ## [0.3.0] - 2026-12-21
 
 The first release that maps your own repositories. Earlier releases ran the map on a bundled demo
