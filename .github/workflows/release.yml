@@ -438,7 +438,8 @@ jobs:
               echo "$spec is already published"
               return
             fi
-            npm publish --provenance --access public --ignore-scripts --tag "$dist_tag" "$1"
+            # ./ keeps npm from reading tarballs/x.tgz as a GitHub user/repo shorthand.
+            npm publish --provenance --access public --ignore-scripts --tag "$dist_tag" "./$1"
           }
           for t in tarballs/*.tgz; do
             case "$t" in */ax3cubed-cartoline-[0-9]*) ;; *) publish "$t" ;; esac
