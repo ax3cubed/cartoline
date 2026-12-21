@@ -5,7 +5,7 @@ This is the plan that took Cartoline from a prototype on demo data to a tool tha
 ## Current status
 
 - **Released:** v0.1.0 and v0.2.0 (2026-11-10). The interactive map on a bundled demo workspace, and bring-your-own-model answers for "Ask the map".
-- **Released:** v0.3.0 (2026-12-18). The indexer, the CLI, the MCP server and Ask with a model: Cartoline maps your own repositories. See the [changelog](../CHANGELOG.md).
+- **Released:** v0.3.0 (2026-12-21). The indexer, the CLI, the MCP server and Ask with a model: Cartoline maps your own repositories. See the [changelog](../CHANGELOG.md).
 
 | Stage | Status |
 | --- | --- |

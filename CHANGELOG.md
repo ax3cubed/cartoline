@@ -6,20 +6,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
-### Changed
-
-- Import resolution now uses `oxc_resolver` 11.25.0. A file that no tsconfig lists, because `exclude` leaves it out or because it is a `.js` file without `allowJs`, still gets no tsconfig `paths`; 11.25 would otherwise give it the nearest tsconfig.
-
-### Fixed
-
-- Applying corrections no longer fails with `UNIQUE constraint failed: link.kind, link.src, link.dst` when two retargets from one file swap links or one moves into the slot another left. Undoing the last apply now sets every changed link aside before restoring it.
-- `cartoline agents install` no longer crashes on a malformed TOML config that made `toml_edit` 0.25.21 panic; it now needs 0.25.22, which fixes it.
-- On Windows, a rebuild or format migration no longer fails as busy while the app or an MCP server has the workspace open. The server closes its own idle readers before swapping the new index in and retries for a few seconds, and readers close connections idle for 5 seconds, so other processes let go too; if one still holds the file, the error says what to close.
-- On Windows, the command-line program no longer shows paths with the `\\?\` prefix.
-- A route pattern anchored with `$` whose segment is a format verb, such as `%d$`, now normalises to `/{}` instead of the literal `/%d`, so normalising twice gives the same template.
-- On Linux, `cartoline serve` no longer slowly gains memory under load. SQLite and the parsers now share the server's allocator instead of glibc's, which kept their freed memory, and the allocator no longer asks for transparent huge pages, which kept partly used memory resident.
-
-## [0.3.0] - 2026-12-18
+## [0.3.0] - 2026-12-21
 
 The first release that maps your own repositories. Earlier releases ran the map on a bundled demo
 workspace; this one adds the indexer, the command-line program, the MCP server and Ask with a model.
@@ -47,6 +34,9 @@ The first release on npm, crates.io and Homebrew.
   local or hosted. Keys go in the system keychain. Model summaries are off by default.
 - An MCP server over stdio, or loopback HTTP with `--http`, with eight tools; `cartoline agents
   install` writes the configuration for the coding agents it finds, and a Claude Code plugin.
+- Runs on macOS, Linux and Windows. On Windows, a rebuild started from another terminal is
+  refused as busy while the app has a live page open on that workspace; close the app and
+  retry.
 - Hardening: fuzzing, crash and fault injection, performance gates in CI, accessibility checks,
   and signed, attested release archives for six targets.
 
@@ -64,6 +54,7 @@ The first release on npm, crates.io and Homebrew.
 
 ### Changed
 
+- Import resolution now uses `oxc_resolver` 11.25.0. A file that no tsconfig lists, because `exclude` leaves it out or because it is a `.js` file without `allowJs`, still gets no tsconfig `paths`; 11.25 would otherwise give it the nearest tsconfig.
 - Renamed from Cartograph to Cartoline: the command, crates (`cartoline-*`), npm packages, Homebrew formula, `CARTOLINE_*` environment variables, the home folder (`~/.cartoline`), HTTP headers (`Cartoline-State`, `Cartoline-Generation`), docs and site. Another code-mapping tool publishes as `cartograph`; the C mark stays and the wordmark is redrawn. Nothing had been published under the old name.
 - Index format 6: each distinct fact payload is stored once, in a new `fact_payload` table, and `fact` points at it. On openai-node the index is 8% smaller (11% after a migration, which also vacuums). A format 5 index is migrated in place on the next sync or serve; a format 5 binary refuses a format 6 index and asks for an upgrade.
 - The fact hash is v2: each fact enters it as the SHA-256 of its payload, not the payload, so it reads each distinct payload once (647 ms to 79 ms on openai-node). Hashes stored by earlier versions differ; a migration recomputes the stored one, and `cartoline verify` compares a format 5 index with a format 6 one by the same rules.
@@ -80,6 +71,12 @@ The first release on npm, crates.io and Homebrew.
 
 ### Fixed
 
+- Applying corrections no longer fails with `UNIQUE constraint failed: link.kind, link.src, link.dst` when two retargets from one file swap links or one moves into the slot another left. Undoing the last apply now sets every changed link aside before restoring it.
+- `cartoline agents install` no longer crashes on a malformed TOML config that made `toml_edit` 0.25.21 panic; it now needs 0.25.22, which fixes it.
+- On Windows, a rebuild or format migration no longer fails as busy while the app or an MCP server has the workspace open. The server closes its own idle readers before swapping the new index in and retries for a few seconds, and readers close connections idle for 5 seconds, so other processes let go too; if one still holds the file, the error says what to close.
+- On Windows, the command-line program no longer shows paths with the `\\?\` prefix.
+- A route pattern anchored with `$` whose segment is a format verb, such as `%d$`, now normalises to `/{}` instead of the literal `/%d`, so normalising twice gives the same template.
+- On Linux, `cartoline serve` no longer slowly gains memory under load. SQLite and the parsers now share the server's allocator instead of glibc's, which kept their freed memory, and the allocator no longer asks for transparent huge pages, which kept partly used memory resident.
 - YAML with deeply nested `[...]` or `{...}` no longer stalls parsing or indexing. The YAML scanner's work grows with the flow nesting on every token, so 22 KB of nested `{` took seconds and a 1 MB file would take hours. Flow nesting deeper than 128 levels, which the parser already refused afterwards, is now refused before parsing: `cartoline.yaml` and the overrides file fail with the line it starts on, an OpenAPI/AsyncAPI spec or deploy file (Kubernetes, Compose, Helm) is skipped as hostile like an over-deep JSON spec, and a `buf.yaml` or `pnpm-workspace.yaml` reads as naming nothing, as when it doesn't parse.
 - The same commits give the same fact hash on a busy machine as on an idle one, so `cartoline verify` no longer reports a false mismatch between machines. The adapter query pass and the tree-sitter parse stopped at a wall-clock limit (250 ms, 2 s) and kept the facts found before it; on a loaded laptop that cut some passes short. Both limits now count tree-sitter's work instead.
 - `cartoline index --rebuild` and migrations work on Windows again. Before renaming the new index into place they flush it to disk through a read-only handle, which Windows refuses ("Access is denied."), so every rebuild failed and left the old index as it was. The file is now opened for writing to flush it.
