@@ -56,6 +56,7 @@ Nothing needs an account or a server. The only commands that contact another hos
 ## Install
 
 ```sh
+brew trust ax3cubed/tap               # Homebrew 7 and later
 brew install ax3cubed/tap/cartoline   # macOS and Linux
 npm install -g @ax3cubed/cartoline    # any platform with Node
 cargo install cartoline-cli --locked  # from source, with the app embedded

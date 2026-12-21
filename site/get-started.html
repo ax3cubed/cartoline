@@ -42,7 +42,8 @@
 <section id="install">
   <h2>Install</h2>
   <p>Pick one. Homebrew and npm need no build tools; cargo builds from source with the app already inside.</p>
-<pre><code>brew install ax3cubed/tap/cartoline
+<pre><code>brew trust ax3cubed/tap   # Homebrew 7 and later
+brew install ax3cubed/tap/cartoline
 npm install -g @ax3cubed/cartoline
 cargo install cartoline-cli --locked</code></pre>
   <p>Check that your shell finds it:</p>

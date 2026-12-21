@@ -1,6 +1,6 @@
 [package]
 name = "cartoline-cli"
-description = "The cartoline command: clap commands, output and exit codes."
+description = "A codebase map that reduces how deep you have to read to understand a system."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
