@@ -198,7 +198,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cartoline-api"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cartoline-core",
  "schemars",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "cartoline-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "getrandom 0.4.3",
  "regex",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "cartoline-discovery"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cartoline-core",
  "gix",
@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "cartoline-facts"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cartoline-core",
  "cartoline-parse",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "cartoline-git"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cartoline-core",
  "gix",
@@ -294,7 +294,7 @@ dependencies = [
 
 [[package]]
 name = "cartoline-index"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "bstr",
  "cartoline-core",
@@ -320,7 +320,7 @@ dependencies = [
 
 [[package]]
 name = "cartoline-parse"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cartoline-core",
  "json-strip-comments",
@@ -340,7 +340,7 @@ dependencies = [
 
 [[package]]
 name = "cartoline-query"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cartoline-api",
  "cartoline-core",
@@ -355,7 +355,7 @@ dependencies = [
 
 [[package]]
 name = "cartoline-server"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aho-corasick",
  "apple-native-keyring-store",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "cartoline-store"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "cartoline-core",
  "rusqlite",

@@ -6,12 +6,15 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-21
+
 ### Changed
 
 - The install steps add `brew trust ax3cubed/tap`, which Homebrew 7 needs before it installs from
   a third-party tap.
 - The `cartoline-cli` crate and the Homebrew formula describe the product instead of the crate's
   internals.
+- Releases publish to npm and crates.io with trusted publishing (OIDC) instead of stored tokens.
 
 ## [0.3.0] - 2026-12-21
 
@@ -136,7 +139,8 @@ First release. An interactive map running on a bundled demo workspace called `no
 - "Ask the map": a deterministic graph engine that answers questions about the impact of a change, the path between two things, what changed since a date, and what something does. Answers cite the files and commits used as clickable evidence.
 - `pnpm check`: assertions over the demo data and the Ask engine.
 
-[Unreleased]: https://github.com/ax3cubed/cartoline/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/ax3cubed/cartoline/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/ax3cubed/cartoline/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ax3cubed/cartoline/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ax3cubed/cartoline/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/ax3cubed/cartoline/releases/tag/v0.1.0
