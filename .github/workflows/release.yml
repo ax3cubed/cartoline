@@ -409,6 +409,12 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # setup-node reads .node-version from the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .node-version
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -435,9 +441,9 @@ jobs:
             npm publish --provenance --access public --ignore-scripts --tag "$dist_tag" "$1"
           }
           for t in tarballs/*.tgz; do
-            case "$t" in *cartoline-cartoline-[0-9]*) ;; *) publish "$t" ;; esac
+            case "$t" in */ax3cubed-cartoline-[0-9]*) ;; *) publish "$t" ;; esac
           done
-          publish tarballs/cartoline-cartoline-[0-9]*.tgz
+          publish tarballs/ax3cubed-cartoline-[0-9]*.tgz
 
   # SRV-27: `cargo install cartoline-cli` with the app embedded and no Node. The packages are
   # published leaves first; the order below is the dependency order, and cargo refuses a crate
