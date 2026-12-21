@@ -183,7 +183,8 @@ jobs:
           echo "${{ matrix.dist_sha }}  $RUNNER_TEMP/dist-pkg" | $sum -c -
           mkdir "$RUNNER_TEMP/dist-bin"
           case "${{ matrix.dist_asset }}" in
-            *.zip) unzip -q "$RUNNER_TEMP/dist-pkg" -d "$RUNNER_TEMP/dist-bin" ;;
+            # The Windows image has no unzip; 7-Zip ships on every hosted image that gets a .zip.
+            *.zip) 7z x -bd -y -o"$RUNNER_TEMP/dist-bin" "$RUNNER_TEMP/dist-pkg" >/dev/null ;;
             *) tar -xJf "$RUNNER_TEMP/dist-pkg" -C "$RUNNER_TEMP/dist-bin" ;;
           esac
           dir=$(dirname "$(find "$RUNNER_TEMP/dist-bin" -type f \( -name dist -o -name dist.exe \) | head -n 1)")
