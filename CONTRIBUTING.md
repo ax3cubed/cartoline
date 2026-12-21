@@ -197,10 +197,8 @@ A tag like `vX.Y.Z-rc.N` is a pre-release: the GitHub Release is marked pre-rele
 One-time setup in the GitHub repository settings (nothing in the repository can do this):
 
 - **Environment `release`** (Settings > Environments): required reviewers (at least one maintainer; tick "Prevent self-review" if there are two), and deployment branches and tags limited to the tag pattern `v*`. The plan job refuses to run a tag if the environment is missing or has no reviewer.
-- **Environment secrets** on `release`, not repository secrets:
-  - `NPM_TOKEN`: an npm granular access token of the `ax3cubed` account with read and write on its packages and "Bypass two-factor authentication" ticked (the account requires 2FA to publish).
-  - `CARGO_REGISTRY_TOKEN`: a crates.io API token with the `publish-new` and `publish-update` scopes. The first release publishes 11 new crates; crates.io rate-limits new names, so that job can take over an hour.
-  - `HOMEBREW_TAP_TOKEN`: a fine-grained token with contents read and write on `ax3cubed/homebrew-tap` only. Create that repository first, empty, public.
+- **Trusted publishers**, so npm and crates.io need no stored token: on each npm package (Settings > Trusted publisher) and each crate (Settings > Trusted Publishing), add GitHub Actions with repository `ax3cubed/cartoline`, workflow `release.yml` and environment `release`. A brand-new crate name has to be published once with a token first.
+- **Environment secret** `HOMEBREW_TAP_TOKEN` on `release`, not a repository secret: a fine-grained token with contents read and write on `ax3cubed/homebrew-tap` only. Create that repository first, empty, public.
 - **Tag ruleset** (Settings > Rules): restrict creating, updating and deleting `v*` tags to maintainers.
 
 ## Reporting bugs and security issues
