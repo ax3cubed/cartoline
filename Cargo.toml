@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/*", "fixtures/gen", "eval", "xtask"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -13,16 +13,16 @@ repository = "https://github.com/ax3cubed/cartoline"
 publish = true
 
 [workspace.dependencies]
-cartoline-core = { path = "crates/cartoline-core", version = "=0.3.0" }
-cartoline-api = { path = "crates/cartoline-api", version = "=0.3.0" }
-cartoline-discovery = { path = "crates/cartoline-discovery", version = "=0.3.0" }
-cartoline-git = { path = "crates/cartoline-git", version = "=0.3.0" }
-cartoline-parse = { path = "crates/cartoline-parse", version = "=0.3.0" }
-cartoline-facts = { path = "crates/cartoline-facts", version = "=0.3.0" }
-cartoline-store = { path = "crates/cartoline-store", version = "=0.3.0" }
-cartoline-index = { path = "crates/cartoline-index", version = "=0.3.0" }
-cartoline-query = { path = "crates/cartoline-query", version = "=0.3.0" }
-cartoline-server = { path = "crates/cartoline-server", version = "=0.3.0" }
+cartoline-core = { path = "crates/cartoline-core", version = "=0.3.1" }
+cartoline-api = { path = "crates/cartoline-api", version = "=0.3.1" }
+cartoline-discovery = { path = "crates/cartoline-discovery", version = "=0.3.1" }
+cartoline-git = { path = "crates/cartoline-git", version = "=0.3.1" }
+cartoline-parse = { path = "crates/cartoline-parse", version = "=0.3.1" }
+cartoline-facts = { path = "crates/cartoline-facts", version = "=0.3.1" }
+cartoline-store = { path = "crates/cartoline-store", version = "=0.3.1" }
+cartoline-index = { path = "crates/cartoline-index", version = "=0.3.1" }
+cartoline-query = { path = "crates/cartoline-query", version = "=0.3.1" }
+cartoline-server = { path = "crates/cartoline-server", version = "=0.3.1" }
 
 clap = { version = "4.6.9", features = ["derive"] }
 # Display only: drops the `\\?\` prefix canonicalize gives on Windows (already in the lock via gix).

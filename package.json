@@ -1,6 +1,6 @@
 {
   "name": "cartoline",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A codebase map: what each part does, how the parts link, and how those links changed over git history.",
   "license": "MIT",
   "private": true,
