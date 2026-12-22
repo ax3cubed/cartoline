@@ -88,7 +88,7 @@ The design has been tested by experiment on the public remotion repository (35,4
 
 **Done when:** the indexer is fuzzed, crash and fault injection tests pass, CI fails a change that misses a performance gate, and the large-repository targets are met.
 
-**Met:** the budgets in `bench/large-repos.toml`, on GitHub's runners. remotion indexes in 70 to 112 s against 120 s and peaks at 882 to 928 MB against 1 GB. IDX-28's 60 s for remotion is met on an Apple M4 only. koel, linux, odd-paths and lfs-submodule still use proposed budgets, not measured ones.
+**Met:** the budgets in `bench/large-repos.toml`, on GitHub's runners. remotion indexes in 70 to 112 s against 120 s and peaks at 882 to 928 MB against 1 GB. IDX-28's 60 s for remotion is met on an Apple M4 only. Every row's budget is measured, and five rows pin their fact hash.
 
 ## Proposing changes to the roadmap
 
