@@ -2,7 +2,7 @@
 // light, dark and More contrast (the Phase 7 exit gate). No rule is switched off.
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures";
+import { expect, freshPage, test } from "./fixtures";
 import { ROUTES, WCAG } from "./routes";
 
 /** Waits until the DOM has not changed for 300 ms (at most 5 s). The ready element can appear while React is still
@@ -31,7 +31,7 @@ for (const ap of APPEARANCES) {
       // Motion off, so axe never samples a colour mid-fade.
       await context.addInitScript((a) => { try { localStorage.setItem("cartoline:appearance", JSON.stringify({ ...a, motion: "reduce" })); } catch { /* opaque origin */ } }, ap.a);
       // Known, not ours: Firefox 1572's content process sometimes crashes while axe's script is evaluated (about one
-      // scan in ten, on any route, with or without load). A crashed scan is run once more on a fresh page.
+      // scan in ten, on any route, with or without load). See freshPage.
       let page = context.pages()[0];
       const scan = async () => {
         page.on("pageerror", (e) => errors.push(e.message));
@@ -42,11 +42,11 @@ for (const ap of APPEARANCES) {
         await settled(page);
         return new AxeBuilder({ page }).withTags(WCAG).analyze();
       };
-      // A crashed scan is run again on a fresh page, up to twice: the scans are four times as many now.
+      // A crashed scan is run again in a new browser, up to twice.
       let result = await scan().catch((e: Error) => e);
       for (let n = 0; result instanceof Error && browserName === "firefox" && /Page crashed/.test(result.message) && n < 2; n++) {
         test.info().annotations.push({ type: "retried", description: "Firefox crashed during the axe scan" });
-        page = await context.newPage();
+        page = await freshPage(page);
         result = await scan().catch((e: Error) => e);
       }
       if (result instanceof Error) throw result;

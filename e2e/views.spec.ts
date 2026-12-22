@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
-import { expect, open, serve, test, type Served } from "./fixtures";
+import { expect, freshPage, open, serve, test, type Served } from "./fixtures";
 import { WCAG } from "./routes";
 
 const THEMES = ["dark", "light"] as const;
@@ -14,13 +14,13 @@ const scan = async (page: Page) =>
   (await new AxeBuilder({ page }).withTags(WCAG).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
 /**
  * Known, not ours (routes.spec.ts says the same): Firefox's content process sometimes crashes while axe's script is
- * evaluated. A crashed scan is run once more on a fresh page that `reopen` brings to the same view.
+ * evaluated. A crashed scan is run once more in a new browser (freshPage), on a page `reopen` brings to the same view.
  */
 const violations = async (page: Page, reopen: (p: Page) => Promise<void>) => {
   try { return await scan(page); } catch (e) {
     if (!/Page crashed/.test(String(e))) throw e;
     test.info().annotations.push({ type: "retried", description: "the browser crashed during the axe scan" });
-    const fresh = await page.context().newPage();
+    const fresh = await freshPage(page);
     await reopen(fresh);
     return scan(fresh);
   }

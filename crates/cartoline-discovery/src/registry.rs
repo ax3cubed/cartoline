@@ -414,12 +414,17 @@ mod tests {
             }
         })
         .unwrap();
-        let t0 = std::time::Instant::now();
-        let (reg, _) = Registry::load(&root).unwrap();
-        let found = reg
-            .workspace_for(&root.join("w29/r9/src"))
-            .map(|w| w.id.clone());
-        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        // Best of five: one sample on a shared CI runner measures the runner, not the code.
+        let mut ms = f64::MAX;
+        let (mut reg, mut found) = (Registry::default(), None);
+        for _ in 0..5 {
+            let t0 = std::time::Instant::now();
+            reg = Registry::load(&root).unwrap().0;
+            found = reg
+                .workspace_for(&root.join("w29/r9/src"))
+                .map(|w| w.id.clone());
+            ms = ms.min(t0.elapsed().as_secs_f64() * 1000.0);
+        }
         assert_eq!(reg.repos.len(), 300);
         assert_eq!(found.as_deref(), Some("0000001d"));
         eprintln!("registry of 300 repos read in {ms:.2} ms");
