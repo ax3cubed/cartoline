@@ -4,8 +4,9 @@
 #
 # A row fails when it is more than `tolerance_pct` over a ceiling or under a floor. 10, from the
 # HD-09 ruling (gates take its 10% wall-clock threshold; IDX-28's 15% was dropped).
-# Every number below is PROPOSED (the roadmap gives none for these rows, or gives them as proposed):
-# the first three nightly runs set them from measurements (HD-10 "done when"). The wall times of
+# Every row is now "measured": its budgets come from nightly runs (HD-10 "done when"). The four
+# rows below django were set from eleven nights, 13 to 22 Dec 2026, with headroom over the worst
+# night. The wall times of
 # remotion, kubernetes and django are now set that way (status "measured"): 4-vCPU ubuntu-latest,
 # eight nights from 12 to 18 Dec 2026 (runs 49002802990 to 50259236429), seven of them on one
 # commit (4760587) with the same fact hash. One binary on one input ran 1.6 to 1.7x apart in wall
@@ -56,7 +57,7 @@ max_seconds = 3600 # 2,010 to 3,384 s on the runner; 900 s was sized from histor
 max_rss_mb = 4096
 max_index_mb_per_1000 = 150
 min_parse_coverage_pct = 50
-fact_hash = ""
+fact_hash = "sha256:7e19837adc8bb3858333e8c8c8d8bb827cc0e6cdcb8210e25c43ce83c83cbc0f"
 
 [[row]]
 name = "linux"
@@ -64,12 +65,12 @@ kind = "git"
 url = "https://github.com/torvalds/linux.git"
 sha = "adc218676eef25575469234709c2d87185ca223a" # v6.12
 stresses = "over a million commits, 80k files, no C extractor: the walker, the rename limit, memory"
-status = "proposed"
-max_seconds = 7200
-max_rss_mb = 8192
-max_index_mb_per_1000 = 150
-min_parse_coverage_pct = 0
-fact_hash = ""
+status = "measured"
+max_seconds = 60 # 26 to 39 s on the runner (eleven nights, 13 to 22 Dec 2026); 71,772 first-parent commits
+max_rss_mb = 5120 # 4,172 to 4,566 MB
+max_index_mb_per_1000 = 2 # 0.4
+min_parse_coverage_pct = 90 # 100
+fact_hash = "sha256:dce9e384eb71e82068690d45030875d8a2cf8a70462f3f2b9598697fe3841447"
 
 [[row]]
 name = "django"
@@ -82,7 +83,7 @@ max_seconds = 480 # 261 to 440 s on the runner (4 of 8 nights over 330 s); 300 s
 max_rss_mb = 2048
 max_index_mb_per_1000 = 150
 min_parse_coverage_pct = 80
-fact_hash = ""
+fact_hash = "sha256:7f380b1225d8b9c006e511a6e7369eebe66b5eb58412bffead841796dc787b86"
 
 [[row]]
 name = "koel"
@@ -90,12 +91,12 @@ kind = "git"
 url = "https://github.com/koel/koel.git"
 sha = "f748c6f637d61355800faf43cecf68d0cd825252" # v7.9.0, a Laravel application
 stresses = "PHP, PSR-4"
-status = "proposed"
-max_seconds = 120
-max_rss_mb = 1024
-max_index_mb_per_1000 = 150
-min_parse_coverage_pct = 70
-fact_hash = ""
+status = "measured"
+max_seconds = 15 # 4.7 to 7.3 s on the runner (eleven nights, 13 to 22 Dec 2026)
+max_rss_mb = 384 # 141 to 245 MB
+max_index_mb_per_1000 = 16 # 8.2
+min_parse_coverage_pct = 90 # 100
+fact_hash = "sha256:0a780e50f05866bf52ba24e0c2dccb4b52b284093fe297c66ad283b96fda0c26"
 
 # Built by the runner, no network: a git history with non-UTF-8 file names (Linux only; macOS and
 # Windows refuse them), case-only renames and a 3 MB file. Stresses the file-system edge cases.
@@ -103,11 +104,12 @@ fact_hash = ""
 name = "odd-paths"
 kind = "generated"
 stresses = "non-UTF-8 paths, case-only renames, files over 2 MB"
-status = "proposed"
-max_seconds = 30
-max_rss_mb = 512
-max_index_mb_per_1000 = 2000
-min_parse_coverage_pct = 0
+# fact_hash stays empty: the history is built each night, so commit ids and the hash differ.
+status = "measured"
+max_seconds = 10 # 0.1 to 0.2 s (eleven nights, 13 to 22 Dec 2026); the floor absorbs process start-up
+max_rss_mb = 160 # 53 to 84 MB
+max_index_mb_per_1000 = 24 # 12
+min_parse_coverage_pct = 90 # 100
 fact_hash = ""
 
 # Built by the runner, no network: a superproject with LFS pointer files (in .gitattributes, under
@@ -119,9 +121,10 @@ fact_hash = ""
 name = "lfs-submodule"
 kind = "generated"
 stresses = "LFS pointers, a submodule, a shallow and partial clone"
-status = "proposed"
-max_seconds = 30
-max_rss_mb = 512
-max_index_mb_per_1000 = 2000
-min_parse_coverage_pct = 0
+# fact_hash stays empty: the history is built each night, so commit ids and the hash differ.
+status = "measured"
+max_seconds = 10 # 0 to 0.4 s (eleven nights, 13 to 22 Dec 2026); the floor absorbs process start-up
+max_rss_mb = 160 # 45 to 76 MB
+max_index_mb_per_1000 = 26 # 13.2
+min_parse_coverage_pct = 90 # 100
 fact_hash = ""
