@@ -91,7 +91,7 @@ brotli-decompressor = "6.3.2"
 futures-util = { version = "0.3.34", default-features = false }
 # SRV-15: MCP over stdio on the official Rust SDK. Server and stdio only: no HTTP client, no auth,
 # no network transport (F8).
-rmcp = { version = "=3.15.0", default-features = false, features = ["server", "transport-io"] }
+rmcp = { version = "=3.16.0", default-features = false, features = ["server", "transport-io"] }
 # The server's accept loop (header-read timeout, HD-11); both already come in through axum.
 hyper = { version = "1.12.0", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1.21", features = ["tokio", "server", "server-graceful", "service"] }
