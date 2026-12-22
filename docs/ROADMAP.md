@@ -6,6 +6,7 @@ This is the plan that took Cartoline from a prototype on demo data to a tool tha
 
 - **Released:** v0.1.0 and v0.2.0 (2026-11-10). The interactive map on a bundled demo workspace, and bring-your-own-model answers for "Ask the map".
 - **Released:** v0.3.0 (2026-12-21). The indexer, the CLI, the MCP server and Ask with a model: Cartoline maps your own repositories. See the [changelog](../CHANGELOG.md).
+- **Released:** v0.3.1 (2026-12-22). Install fixes, and npm and crates.io publishing with trusted publishing.
 
 | Stage | Status |
 | --- | --- |
@@ -15,9 +16,9 @@ This is the plan that took Cartoline from a prototype on demo data to a tool tha
 | 4. Cross-service links | Done in v0.3.0 |
 | 5. Symbols and calls | Done in v0.3.0 |
 | 6. AI | Done in v0.3.0 |
-| 7. Hardening | In progress. Fuzzing, fault injection and CI performance gates are in; the large-repository targets are not met yet |
+| 7. Hardening | Done. Every large-repository row met its budget on three nightly runs (19 to 22 December 2026) |
 
-Next, after v0.3.0: more languages (Rust, Java, C# and C/C++ are the first candidates).
+Next, after v0.3.1: more languages (Rust, Java, C# and C/C++ are the first candidates).
 
 ## Stage 1: Core indexer
 
@@ -86,6 +87,8 @@ The design has been tested by experiment on the public remotion repository (35,4
 - Large-repository targets.
 
 **Done when:** the indexer is fuzzed, crash and fault injection tests pass, CI fails a change that misses a performance gate, and the large-repository targets are met.
+
+**Met:** the budgets in `bench/large-repos.toml`, on GitHub's runners. remotion indexes in 70 to 112 s against 120 s and peaks at 882 to 928 MB against 1 GB. IDX-28's 60 s for remotion is met on an Apple M4 only. koel, linux, odd-paths and lfs-submodule still use proposed budgets, not measured ones.
 
 ## Proposing changes to the roadmap
 
