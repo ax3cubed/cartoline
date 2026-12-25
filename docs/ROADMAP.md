@@ -18,7 +18,7 @@ This is the plan that took Cartoline from a prototype on demo data to a tool tha
 | 6. AI | Done in v0.3.0 |
 | 7. Hardening | Done. Every large-repository row met its budget on three nightly runs (19 to 22 December 2026) |
 
-Next, after v0.3.1: more languages (Rust, Java, C# and C/C++ are the first candidates).
+Next, after v0.3.1: more languages. Rust imports are in (unreleased); Java, C# and C/C++ follow.
 
 ## Stage 1: Core indexer
 

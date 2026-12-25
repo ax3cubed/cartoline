@@ -15,6 +15,9 @@
 //!   links to that pyproject, as a bare npm import links to a package.json.
 //! - PHP: a `use`d class goes through composer.json `autoload` psr-4 (longest prefix first), then
 //!   psr-0; a literal `require`/`include` is relative to the file's folder.
+//! - Rust: see [`rs`]. A `mod`, `self`, `super` or `crate` path walks module files from the
+//!   importer's module or crate root; another first segment is a local module, then a crate whose
+//!   Cargo.toml is in the tree, then the standard library, then external.
 
 use std::collections::BTreeMap;
 
@@ -44,6 +47,10 @@ struct Derived {
     /// (namespace prefix, folder), longest prefix first.
     psr4: Vec<(String, String)>,
     psr0: Vec<(String, String)>,
+    /// Crate name (`-` as `_`) -> its library root file, from each Cargo.toml with a package.
+    rs_crates: BTreeMap<String, String>,
+    /// Package folders (a Cargo.toml with a package), with the library root, longest first.
+    rs_pkgs: Vec<(String, String)>,
 }
 
 /// The synthetic key of a manifest kind's language, if it has one.
@@ -54,6 +61,8 @@ pub fn lang_key(kind: &str) -> Option<&'static str> {
         Some("\0py")
     } else if kind.starts_with("manifest-php") {
         Some("\0php")
+    } else if kind.starts_with("manifest-rs") {
+        Some("\0rs")
     } else {
         None
     }
@@ -163,9 +172,26 @@ impl LangIndex {
                             }
                         }
                     }
+                    "manifest-rs/cargo" => {
+                        if let Some(n) = get("name").and_then(|v| v.as_str()) {
+                            let lib = get("lib_path")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("src/lib.rs");
+                            if let Some(lib) = join(at, lib) {
+                                let crate_name = get("lib_name")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or(n)
+                                    .replace('-', "_");
+                                d.rs_crates.entry(crate_name).or_insert_with(|| lib.clone());
+                                d.rs_pkgs.push((at.to_owned(), lib));
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
+            d.rs_pkgs
+                .sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.cmp(b)));
             // Longest first, then by name: one answer whatever the manifests' order.
             d.go.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.cmp(b)));
             d.psr4
@@ -186,6 +212,8 @@ impl LangIndex {
             go(d, st, from, spec)
         } else if kind.starts_with("py-imports") {
             py(d, st, from, spec)
+        } else if kind.starts_with("rs-imports") {
+            rs(d, st, from, spec)
         } else {
             php(d, st, from, spec)
         }
@@ -341,5 +369,186 @@ fn php(d: &Derived, st: &mut FsState, from: &str, spec: &str) -> Outcome {
         Outcome::Unresolved
     } else {
         Outcome::External
+    }
+}
+
+fn stem(p: &str) -> &str {
+    let b = p.rsplit('/').next().unwrap_or(p);
+    b.strip_suffix(".rs").unwrap_or(b)
+}
+
+fn parent(d: &str) -> Option<String> {
+    (!d.is_empty()).then(|| dir(d).to_owned())
+}
+
+/// The folder a file's child modules live in: its own for mod.rs, lib.rs, main.rs, build.rs and a
+/// crate root under tests, examples, benches or src/bin; `a/b` for `a/b.rs`.
+fn module_dir(from: &str, root: &str) -> String {
+    let b = stem(from);
+    if from == root || matches!(b, "mod" | "lib" | "main" | "build") {
+        dir(from).to_owned()
+    } else {
+        join(dir(from), b).unwrap_or_default()
+    }
+}
+
+/// The first of these files that exists.
+fn first(st: &mut FsState, probes: &[String]) -> Option<String> {
+    probes.iter().find(|p| file(st, p)).cloned()
+}
+
+/// The importer's crate: its root folder and root file. A crate under tests, examples, benches or
+/// src/bin is that file (or its folder's main.rs); otherwise the package's library, or main.rs.
+/// No Cargo.toml above: the nearest `src` folder, else the file's own.
+fn crate_root(d: &Derived, st: &mut FsState, from: &str) -> (String, Option<String>) {
+    let pkg = d
+        .rs_pkgs
+        .iter()
+        .find(|(p, _)| p.is_empty() || from.starts_with(&format!("{p}/")));
+    if let Some((p, lib)) = pkg {
+        let at = |x: &str| join(p, x).unwrap_or_default();
+        let rel = if p.is_empty() {
+            from
+        } else {
+            &from[p.len() + 1..]
+        };
+        for f in ["tests", "examples", "benches", "src/bin"] {
+            if let Some(rest) = rel.strip_prefix(&format!("{f}/")) {
+                return match rest.split_once('/') {
+                    None => (at(f), Some(from.to_owned())),
+                    Some((sub, _)) => {
+                        let r = at(&format!("{f}/{sub}"));
+                        let main = format!("{r}/main.rs");
+                        (r, Some(main))
+                    }
+                };
+            }
+        }
+        if rel == "build.rs" {
+            return (p.clone(), Some(from.to_owned()));
+        }
+        let r = dir(lib).to_owned();
+        let main = join(&r, "main.rs").unwrap_or_default();
+        let root = first(st, &[lib.clone(), main]);
+        return (r, root);
+    }
+    let mut r = dir(from).to_owned();
+    loop {
+        if r == "src" || r.ends_with("/src") {
+            let root = first(st, &[format!("{r}/lib.rs"), format!("{r}/main.rs")]);
+            return (r, root);
+        }
+        match parent(&r) {
+            Some(p) => r = p,
+            None => return (dir(from).to_owned(), Some(from.to_owned())),
+        }
+    }
+}
+
+/// The file that owns module folder `m`: `m.rs` or `m/mod.rs`, or the crate root for its folder.
+fn owner(st: &mut FsState, m: &str, root_dir: &str, root: &Option<String>) -> Option<String> {
+    if m == root_dir {
+        return root.clone();
+    }
+    first(st, &[format!("{m}.rs"), format!("{m}/mod.rs")])
+}
+
+/// Walks `segs` down module files from folder `m`; the deepest module file found, else `own`.
+fn walk_mods(st: &mut FsState, m: &str, segs: &[&str], own: Option<String>) -> Option<String> {
+    let (mut m, mut found) = (m.to_owned(), own);
+    for s in segs {
+        let Some(next) = join(&m, s) else { break };
+        match first(st, &[format!("{next}.rs"), format!("{next}/mod.rs")]) {
+            Some(f) => {
+                found = Some(f);
+                m = next;
+            }
+            None => break,
+        }
+    }
+    found
+}
+
+fn rs_link(from: &str, to: Option<String>) -> Outcome {
+    match to {
+        // ponytail: a path into the file's own module is resolved but draws no edge; Builtin is
+        // the outcome that counts as resolved without a link.
+        Some(t) if t == from => Outcome::Builtin,
+        Some(t) => link(from, t),
+        None => Outcome::Unresolved,
+    }
+}
+
+/// Rust: `mod:x` is `x.rs` or `x/mod.rs` in the importer's module folder; `path:p` is relative to
+/// the importer's folder. A use path's leading `crate`, `self` or `super`s pick the folder to walk
+/// from; the walk links to the deepest module file the path names, or the module's own file when
+/// the path names an item in it. Any other first segment: a child module of the importer, a module
+/// at the crate root (2015 paths), a crate with a Cargo.toml in the tree (walked from its library
+/// root), std/core/alloc/proc_macro/test, else an external crate. A `use` of a `#[path]` module
+/// counts as external (ponytail: the resolver doesn't see the file's own `mod` lines).
+fn rs(d: &Derived, st: &mut FsState, from: &str, spec: &str) -> Outcome {
+    st.note("\0rs");
+    if let Some(p) = spec.strip_prefix("path:") {
+        return match join(dir(from), p) {
+            Some(t) if !p.starts_with('/') && file(st, &t) => link(from, t),
+            _ => Outcome::Unresolved,
+        };
+    }
+    let (root_dir, root) = crate_root(d, st, from);
+    let m = module_dir(from, root.as_deref().unwrap_or(""));
+    if let Some(name) = spec.strip_prefix("mod:") {
+        let Some(base) = join(&m, name) else {
+            return Outcome::Unresolved;
+        };
+        return rs_link(
+            from,
+            first(st, &[format!("{base}.rs"), format!("{base}/mod.rs")]),
+        );
+    }
+    let segs: Vec<&str> = spec.split("::").collect();
+    match segs[0] {
+        "crate" => {
+            let to = walk_mods(st, &root_dir, &segs[1..], root.clone());
+            rs_link(from, to)
+        }
+        "self" => rs_link(from, walk_mods(st, &m, &segs[1..], Some(from.to_owned()))),
+        "super" => {
+            let ups = segs.iter().take_while(|s| **s == "super").count();
+            let mut at = m;
+            for _ in 0..ups {
+                if at == root_dir {
+                    return Outcome::Unresolved;
+                }
+                match parent(&at) {
+                    Some(p) => at = p,
+                    None => return Outcome::Unresolved,
+                }
+            }
+            let own = owner(st, &at, &root_dir, &root);
+            rs_link(from, walk_mods(st, &at, &segs[ups..], own))
+        }
+        first_seg => {
+            for base in [m.as_str(), root_dir.as_str()] {
+                if let Some(to) = walk_mods(st, base, &segs, None) {
+                    return rs_link(from, Some(to));
+                }
+            }
+            if let Some(lib) = d.rs_crates.get(first_seg).cloned() {
+                if !file(st, &lib) {
+                    return Outcome::Unresolved;
+                }
+                let to = walk_mods(st, dir(&lib), &segs[1..], Some(lib.clone()));
+                return rs_link(from, to);
+            }
+            // A capitalised first segment is an item in scope (`use Kind::*` of an enum in the
+            // file), never a crate: crate names are lower case.
+            if matches!(first_seg, "std" | "core" | "alloc" | "proc_macro" | "test")
+                || first_seg.starts_with(|c: char| c.is_ascii_uppercase())
+            {
+                Outcome::Builtin
+            } else {
+                Outcome::External
+            }
+        }
     }
 }

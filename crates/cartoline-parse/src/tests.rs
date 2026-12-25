@@ -231,6 +231,29 @@ fn go_python_and_php_imports() {
             .iter()
             .any(|f| matches!(f, Fact::DynamicUnresolved { .. }))
     );
+    assert_eq!(
+        specs(
+            "src/a.rs",
+            "use std::collections::{BTreeMap, hash_map::{self, Entry}};\nuse crate::b::C as D;\n\
+             use super::*;\nuse ::serde::Serialize;\nextern crate alloc;\nmod c;\n\
+             #[path = \"gen/x.rs\"]\nmod x;\nmod inline { mod skipped; }\n\
+             #[cfg(test)]\nmod tests {\n    use super::*;\n    use super::super::y;\n}\n\
+             macro_rules! m { ($p:path) => { use $p; } }\n"
+        ),
+        [
+            (s("alloc"), RustUse),
+            (s("crate::b::C"), RustUse),
+            (s("mod:c"), RustMod),
+            (s("path:gen/x.rs"), RustMod),
+            (s("self"), RustUse),
+            (s("serde::Serialize"), RustUse),
+            (s("std::collections::BTreeMap"), RustUse),
+            (s("std::collections::hash_map"), RustUse),
+            (s("std::collections::hash_map::Entry"), RustUse),
+            (s("super"), RustUse),
+            (s("super::y"), RustUse),
+        ]
+    );
 }
 
 #[test]
@@ -285,6 +308,17 @@ fn language_manifests_keep_what_resolution_reads() {
             "Manifest { field: \"psr-4\", value: \"{\\\"App\\\\\\\\\\\":[\\\"src/\\\",\\\"tests/\\\"]}\" }",
         ]
     );
+    assert_eq!(
+        m(
+            "crates/x/Cargo.toml",
+            "[package]\nname = \"x-core\"\n[lib]\npath = \"lib.rs\"\n[dependencies]\nserde = \"1\"\n"
+        ),
+        [
+            "Manifest { field: \"lib_path\", value: \"\\\"lib.rs\\\"\" }",
+            "Manifest { field: \"name\", value: \"\\\"x-core\\\"\" }",
+        ]
+    );
+    assert!(m("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n").is_empty());
 }
 
 proptest! {
@@ -292,8 +326,8 @@ proptest! {
     /// The fuzz targets of IDX-23's extractors: no input panics them, and the same bytes give the
     /// same facts.
     #[test]
-    fn language_extractors_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048), which in 0usize..8) {
-        let path = ["a.go", "a.py", "a.php", "go.mod", "go.work", "pyproject.toml", "setup.cfg", "composer.json"][which];
+    fn language_extractors_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048), which in 0usize..10) {
+        let path = ["a.go", "a.py", "a.php", "go.mod", "go.work", "pyproject.toml", "setup.cfg", "composer.json", "a.rs", "Cargo.toml"][which];
         let (e, k) = extractor_for(path).unwrap();
         let a = e.extract(k, &bytes).encode();
         prop_assert_eq!(&a, &e.extract(k, &bytes).encode());
@@ -301,7 +335,7 @@ proptest! {
 
     #[test]
     fn import_like_go_python_php_never_panic(src in r#"(import|from|use|require|include|\\|\(|\)|'|"|;| |\n|\.|a|__DIR__|<\?php|\{|\}|,|as|\*)*"#) {
-        for path in ["a.go", "a.py", "a.php"] {
+        for path in ["a.go", "a.py", "a.php", "a.rs"] {
             let (e, k) = extractor_for(path).unwrap();
             let _ = e.extract(k, src.as_bytes());
         }

@@ -26,7 +26,7 @@ It is built for two readers:
 
 What you get:
 
-- **An index of your history.** `cartoline init` finds the repositories, indexes their first-parent history once, and later syncs read only new commits. TypeScript, JavaScript, Go, Python and PHP are built in; a sandboxed [subprocess adapter](site/adapters.html) reads anything else.
+- **An index of your history.** `cartoline init` finds the repositories, indexes their first-parent history once, and later syncs read only new commits. TypeScript, JavaScript, Go, Python, PHP and Rust are built in; a sandboxed [subprocess adapter](site/adapters.html) reads anything else.
 - **The map.** Network, Adaptive and Ontology layouts with a morph between them, a focus view, a time scrubber, a side panel of metrics, and WebGL for large workspaces.
 - **Corrections.** Fix a wrong link in the app or in a committed `cartoline.overrides.yaml`, with a reason. `cartoline check` fails CI on a stale correction or a broken architecture rule.
 - **Impact.** `cartoline impact` says what a branch, a commit range or your uncommitted changes would affect, across services.
