@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Rust imports: `mod` declarations (with `#[path]`), `use` paths and `extern crate`, resolved
+  through module files and the crates whose Cargo.toml is in the tree, cross-crate links included.
+
 ## [0.3.1] - 2026-12-21
 
 ### Changed

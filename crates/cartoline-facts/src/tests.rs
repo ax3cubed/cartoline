@@ -566,3 +566,72 @@ fn a_tsconfig_edit_re_resolves_only_what_it_changes() {
     assert!(r.links().contains(&imp("src/a.ts", "lib/util.ts")));
     assert!(r.links().contains(&imp("src/b.ts", "lib/util.ts")));
 }
+
+#[test]
+fn rust_modules_crates_and_use_paths() {
+    let c = [
+        put("Cargo.toml", "[workspace]\nmembers = [\"core\", \"app\"]\n"),
+        put("core/Cargo.toml", "[package]\nname = \"my-core\"\n"),
+        put(
+            "core/src/lib.rs",
+            "pub mod ids;\nmod net;\npub struct Root;\n",
+        ),
+        put(
+            "core/src/ids.rs",
+            "use crate::Root;\nuse super::net::tcp;\n",
+        ),
+        put("core/src/net/mod.rs", "mod tcp;\nuse self::tcp::Conn;\n"),
+        put(
+            "core/src/net/tcp.rs",
+            "use super::super::ids::Id;\nuse std::io;\n#[cfg(test)]\nmod tests { use super::*; }\n",
+        ),
+        put("app/Cargo.toml", "[package]\nname = \"app\"\n"),
+        put(
+            "app/src/main.rs",
+            "mod cli;\n#[path = \"gen/out.rs\"]\nmod out;\nuse my_core::ids::Id;\nuse serde::Serialize;\nuse cli::Args;\n",
+        ),
+        put("app/src/cli.rs", "use crate::out;\nmod missing;\n"),
+        put("app/src/gen/out.rs", ""),
+        put("app/tests/e2e.rs", "mod common;\nuse app_helpers::x;\n"),
+        put("app/tests/common/mod.rs", ""),
+    ];
+    let got: BTreeSet<Link> = links_of(&c);
+    let want: BTreeSet<Link> = [
+        ("core/src/lib.rs", "core/src/ids.rs"),
+        ("core/src/lib.rs", "core/src/net/mod.rs"),
+        ("core/src/ids.rs", "core/src/lib.rs"),
+        ("core/src/ids.rs", "core/src/net/tcp.rs"),
+        ("core/src/net/mod.rs", "core/src/net/tcp.rs"),
+        ("core/src/net/tcp.rs", "core/src/ids.rs"),
+        ("app/src/main.rs", "app/src/cli.rs"),
+        ("app/src/main.rs", "app/src/gen/out.rs"),
+        ("app/src/main.rs", "core/src/ids.rs"),
+        // `out` is a `#[path]` module: the walk stops at the file that declares it.
+        ("app/src/cli.rs", "app/src/main.rs"),
+        ("app/tests/e2e.rs", "app/tests/common/mod.rs"),
+    ]
+    .into_iter()
+    .map(|(a, b)| imp(a, b))
+    .collect();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_rust_crate_rename_moves_its_links() {
+    let mut r = Replay::default();
+    r.apply(
+        &[
+            put("a/Cargo.toml", "[package]\nname = \"alpha\"\n"),
+            put("a/src/lib.rs", ""),
+            put("b/src/main.rs", "use beta::X;\n"),
+        ],
+        0,
+    );
+    assert!(r.links().is_empty());
+    r.apply(&[put("a/Cargo.toml", "[package]\nname = \"beta\"\n")], 1);
+    assert_eq!(
+        r.links(),
+        [imp("b/src/main.rs", "a/src/lib.rs")].into_iter().collect()
+    );
+    assert_eq!(r.links(), from_scratch(r.tree()));
+}

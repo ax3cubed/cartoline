@@ -17,6 +17,7 @@ mod manifest_lang;
 pub mod openapi;
 pub mod openapi_diff;
 pub mod proto;
+mod rust;
 pub mod schema_files;
 pub mod syntax;
 mod ts;
@@ -27,6 +28,7 @@ pub use manifest::ManifestJs;
 pub use manifest_lang::{ManifestGo, ManifestPhp, ManifestPy};
 pub use openapi::ManifestOpenapi;
 pub use proto::ManifestProto;
+pub use rust::{ManifestRs, RsImports};
 pub use schema_files::ManifestSchema;
 pub use ts::TsImports;
 
@@ -54,6 +56,8 @@ pub enum ImportStyle {
     Python,
     PhpUse,
     PhpInclude,
+    RustUse,
+    RustMod,
 }
 
 /// One fact. Strings in a fact come from the repository and are untrusted text (F8).
@@ -185,15 +189,17 @@ pub trait Extractor: Sync {
 }
 
 /// The built-in extractors.
-pub static EXTRACTORS: [&dyn Extractor; 12] = [
+pub static EXTRACTORS: [&dyn Extractor; 14] = [
     &TsImports,
     &ManifestJs,
     &GoImports,
     &PyImports,
     &PhpImports,
+    &RsImports,
     &ManifestGo,
     &ManifestPy,
     &ManifestPhp,
+    &ManifestRs,
     &ManifestDeploy,
     &ManifestProto,
     &ManifestSchema,
