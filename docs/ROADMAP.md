@@ -7,6 +7,7 @@ This is the plan that took Cartoline from a prototype on demo data to a tool tha
 - **Released:** v0.1.0 and v0.2.0 (2026-11-10). The interactive map on a bundled demo workspace, and bring-your-own-model answers for "Ask the map".
 - **Released:** v0.3.0 (2026-12-21). The indexer, the CLI, the MCP server and Ask with a model: Cartoline maps your own repositories. See the [changelog](../CHANGELOG.md).
 - **Released:** v0.3.1 (2026-12-22). Install fixes, and npm and crates.io publishing with trusted publishing.
+- **Released:** v0.4.0 (2026-12-26). Rust imports.
 
 | Stage | Status |
 | --- | --- |
@@ -18,7 +19,7 @@ This is the plan that took Cartoline from a prototype on demo data to a tool tha
 | 6. AI | Done in v0.3.0 |
 | 7. Hardening | Done. Every large-repository row met its budget on three nightly runs (19 to 22 December 2026) |
 
-Next, after v0.3.1: more languages. Rust imports are in (unreleased); Java, C# and C/C++ follow.
+Next, after v0.3.1: more languages. Rust imports shipped in v0.4.0; Java, C# and C/C++ follow.
 
 ## Stage 1: Core indexer
 
