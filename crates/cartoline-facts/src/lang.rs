@@ -18,6 +18,9 @@
 //! - Rust: see [`rs`]. A `mod`, `self`, `super` or `crate` path walks module files from the
 //!   importer's module or crate root; another first segment is a local module, then a crate whose
 //!   Cargo.toml is in the tree, then the standard library, then external.
+//! - Java: see [`java`]. A class is `<root>/a/b/C.java` under the importer's own source root (from
+//!   its path and package) or a module's `src/main/java` or `src/test/java`; a `.*` import links to
+//!   the package folder, as Go does.
 
 use std::collections::BTreeMap;
 
@@ -51,6 +54,8 @@ struct Derived {
     rs_crates: BTreeMap<String, String>,
     /// Package folders (a Cargo.toml with a package), with the library root, longest first.
     rs_pkgs: Vec<(String, String)>,
+    /// Source roots of the Maven and Gradle modules, sorted.
+    java_roots: Vec<String>,
 }
 
 /// The synthetic key of a manifest kind's language, if it has one.
@@ -63,6 +68,8 @@ pub fn lang_key(kind: &str) -> Option<&'static str> {
         Some("\0php")
     } else if kind.starts_with("manifest-rs") {
         Some("\0rs")
+    } else if kind.starts_with("manifest-java") {
+        Some("\0java")
     } else {
         None
     }
@@ -187,9 +194,16 @@ impl LangIndex {
                             }
                         }
                     }
+                    "manifest-java/pom" | "manifest-java/gradle" => {
+                        for r in ["src/main/java", "src/test/java"] {
+                            d.java_roots.extend(join(at, r));
+                        }
+                    }
                     _ => {}
                 }
             }
+            d.java_roots.sort();
+            d.java_roots.dedup();
             d.rs_pkgs
                 .sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.cmp(b)));
             // Longest first, then by name: one answer whatever the manifests' order.
@@ -214,6 +228,8 @@ impl LangIndex {
             py(d, st, from, spec)
         } else if kind.starts_with("rs-imports") {
             rs(d, st, from, spec)
+        } else if kind.starts_with("java-imports") {
+            java(d, st, from, spec)
         } else {
             php(d, st, from, spec)
         }
@@ -550,5 +566,88 @@ fn rs(d: &Derived, st: &mut FsState, from: &str, spec: &str) -> Outcome {
                 Outcome::External
             }
         }
+    }
+}
+
+/// Java: the importer's source root is its folder less its package's folders; the module roots
+/// follow. `a.b.C` is `a/b/C.java`; a nested class or a static member, `a.b.C.D` or `a.b.C.m`,
+/// falls back to `a/b/C.java`. `a.b.*` links to the folder `a/b/`, or to `a/b.java` when `b`
+/// is a class. Not found: java, javax and jdk are built in; a package folder that exists means
+/// unresolved; anything else is external.
+fn java(d: &Derived, st: &mut FsState, from: &str, spec: &str) -> Outcome {
+    st.note("\0java");
+    let Some((pkg, name)) = spec.split_once(':') else {
+        return Outcome::Unresolved;
+    };
+    let here = dir(from);
+    let pdir = pkg.replace('.', "/");
+    let own = if pkg.is_empty() {
+        Some(here.to_owned())
+    } else if here == pdir {
+        Some(String::new())
+    } else {
+        here.strip_suffix(&format!("/{pdir}")).map(str::to_owned)
+    };
+    let mut roots: Vec<String> = own
+        .into_iter()
+        .chain(d.java_roots.iter().cloned())
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    roots.retain(|r| seen.insert(r.clone()));
+    let mut segs: Vec<&str> = name.split('.').collect();
+    if segs.iter().any(|s| s.is_empty() || *s == "..") {
+        return Outcome::Unresolved;
+    }
+    let star = segs.last() == Some(&"*");
+    if star {
+        segs.pop();
+    }
+    if segs.is_empty() {
+        return Outcome::Unresolved;
+    }
+    let upper = |s: &str| s.starts_with(|c: char| c.is_ascii_uppercase());
+    for root in &roots {
+        if star {
+            let Some(folder) = join(root, &segs.join("/")) else {
+                continue;
+            };
+            st.note(&folder);
+            if st.is_dir(&folder) && !folder.is_empty() {
+                return link(from, format!("{folder}/"));
+            }
+        }
+        // The class, then its outer classes while the dropped part is a class name.
+        let mut k = segs.len();
+        while k > 0 {
+            if let Some(p) = join(root, &format!("{}.java", segs[..k].join("/")))
+                && file(st, &p)
+            {
+                return if p == from {
+                    Outcome::Builtin
+                } else {
+                    link(from, p)
+                };
+            }
+            if !(k > 1 && upper(segs[k - 2])) {
+                break;
+            }
+            k -= 1;
+        }
+    }
+    if matches!(segs[0], "java" | "javax" | "jdk") {
+        return Outcome::Builtin;
+    }
+    let pkg_of: Vec<&str> = segs.iter().take_while(|s| !upper(s)).copied().collect();
+    let known = !pkg_of.is_empty()
+        && roots.iter().any(|r| {
+            join(r, &pkg_of.join("/")).is_some_and(|f| {
+                st.note(&f);
+                st.is_dir(&f)
+            })
+        });
+    if known {
+        Outcome::Unresolved
+    } else {
+        Outcome::External
     }
 }

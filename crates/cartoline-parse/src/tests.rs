@@ -254,6 +254,24 @@ fn go_python_and_php_imports() {
             (s("super::y"), RustUse),
         ]
     );
+    assert_eq!(
+        specs(
+            "src/main/java/com/acme/app/Main.java",
+            "package com.acme.app;\n\nimport java.util.List;\nimport com.acme.util.*;\n\
+             import static com.acme.util.Strings.join;\nimport com.acme.model.Order.Line;\n\
+             public class Main {}\n"
+        ),
+        [
+            (s("com.acme.app:com.acme.model.Order.Line"), Java),
+            (s("com.acme.app:com.acme.util.*"), Java),
+            (s("com.acme.app:com.acme.util.Strings.join"), JavaStatic),
+            (s("com.acme.app:java.util.List"), Java),
+        ]
+    );
+    assert_eq!(
+        specs("A.java", "import a.B;\nclass A {}\n"),
+        [(s(":a.B"), Java)]
+    );
 }
 
 #[test]
@@ -326,8 +344,8 @@ proptest! {
     /// The fuzz targets of IDX-23's extractors: no input panics them, and the same bytes give the
     /// same facts.
     #[test]
-    fn language_extractors_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048), which in 0usize..10) {
-        let path = ["a.go", "a.py", "a.php", "go.mod", "go.work", "pyproject.toml", "setup.cfg", "composer.json", "a.rs", "Cargo.toml"][which];
+    fn language_extractors_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048), which in 0usize..12) {
+        let path = ["a.go", "a.py", "a.php", "go.mod", "go.work", "pyproject.toml", "setup.cfg", "composer.json", "a.rs", "Cargo.toml", "A.java", "pom.xml"][which];
         let (e, k) = extractor_for(path).unwrap();
         let a = e.extract(k, &bytes).encode();
         prop_assert_eq!(&a, &e.extract(k, &bytes).encode());
@@ -335,7 +353,7 @@ proptest! {
 
     #[test]
     fn import_like_go_python_php_never_panic(src in r#"(import|from|use|require|include|\\|\(|\)|'|"|;| |\n|\.|a|__DIR__|<\?php|\{|\}|,|as|\*)*"#) {
-        for path in ["a.go", "a.py", "a.php", "a.rs"] {
+        for path in ["a.go", "a.py", "a.php", "a.rs", "A.java"] {
             let (e, k) = extractor_for(path).unwrap();
             let _ = e.extract(k, src.as_bytes());
         }

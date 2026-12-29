@@ -635,3 +635,48 @@ fn a_rust_crate_rename_moves_its_links() {
     );
     assert_eq!(r.links(), from_scratch(r.tree()));
 }
+
+#[test]
+fn java_classes_packages_and_modules() {
+    let j = "src/main/java/com/acme";
+    let c = [
+        put("pom.xml", "<project/>"),
+        put("lib/build.gradle", ""),
+        put(
+            "lib/src/main/java/com/acme/util/Strings.java",
+            "package com.acme.util;\n",
+        ),
+        put(
+            &format!("{j}/app/Main.java"),
+            "package com.acme.app;\nimport java.util.List;\nimport com.acme.util.*;\n\
+             import static com.acme.util.Strings.join;\nimport com.acme.model.Order.Line;\n\
+             import com.acme.model.Missing;\nimport org.slf4j.Logger;\n",
+        ),
+        put(
+            &format!("{j}/model/Order.java"),
+            "package com.acme.model;\n",
+        ),
+        // No build file above: the root comes from the path and the package.
+        put("tools/gen/x/Gen.java", "package x;\nimport y.Helper;\n"),
+        put("tools/gen/y/Helper.java", "package y;\n"),
+    ];
+    let want: BTreeSet<Link> = [
+        (
+            "src/main/java/com/acme/app/Main.java",
+            "lib/src/main/java/com/acme/util/",
+        ),
+        (
+            "src/main/java/com/acme/app/Main.java",
+            "lib/src/main/java/com/acme/util/Strings.java",
+        ),
+        (
+            "src/main/java/com/acme/app/Main.java",
+            "src/main/java/com/acme/model/Order.java",
+        ),
+        ("tools/gen/x/Gen.java", "tools/gen/y/Helper.java"),
+    ]
+    .into_iter()
+    .map(|(a, b)| imp(a, b))
+    .collect();
+    assert_eq!(links_of(&c), want);
+}
