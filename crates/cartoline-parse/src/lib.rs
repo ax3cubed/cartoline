@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub mod asyncapi;
 pub mod config;
 pub mod deploy;
+mod java;
 mod lang;
 pub mod manifest;
 mod manifest_lang;
@@ -23,6 +24,7 @@ pub mod syntax;
 mod ts;
 
 pub use deploy::ManifestDeploy;
+pub use java::{JavaImports, ManifestJava};
 pub use lang::{GoImports, PhpImports, PyImports};
 pub use manifest::ManifestJs;
 pub use manifest_lang::{ManifestGo, ManifestPhp, ManifestPy};
@@ -58,6 +60,8 @@ pub enum ImportStyle {
     PhpInclude,
     RustUse,
     RustMod,
+    Java,
+    JavaStatic,
 }
 
 /// One fact. Strings in a fact come from the repository and are untrusted text (F8).
@@ -189,17 +193,19 @@ pub trait Extractor: Sync {
 }
 
 /// The built-in extractors.
-pub static EXTRACTORS: [&dyn Extractor; 14] = [
+pub static EXTRACTORS: [&dyn Extractor; 16] = [
     &TsImports,
     &ManifestJs,
     &GoImports,
     &PyImports,
     &PhpImports,
     &RsImports,
+    &JavaImports,
     &ManifestGo,
     &ManifestPy,
     &ManifestPhp,
     &ManifestRs,
+    &ManifestJava,
     &ManifestDeploy,
     &ManifestProto,
     &ManifestSchema,

@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+### Added
+
+- Java imports: class, wildcard and static imports, resolved under each file's own source root
+  (from its path and package) and the `src/main/java` and `src/test/java` of Maven and Gradle
+  modules; a wildcard links to the package folder.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added
