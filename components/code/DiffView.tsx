@@ -69,11 +69,16 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
   // the index generation the first page came from: a later page from another one (a sync moved "now", or rewrote
   // history) would join two different diffs, so the diff starts over instead
   const gen = useRef<number | null>(null);
+  // the request in flight: a new file, commit or start-over aborts it, so a superseded diff stops on the server too
+  const flying = useRef<AbortController | null>(null);
 
   const load = useCallback((cursor?: string | null) => {
     const of = key;
     setLoading(true);
-    get<CodeDiff>(wsRoute(ws, "diff")!, { node, commit, base, cursor }).then(
+    flying.current?.abort();
+    const ctl = new AbortController();
+    flying.current = ctl;
+    get<CodeDiff>(wsRoute(ws, "diff")!, { node, commit, base, cursor }, { signal: ctl.signal }).then(
       (r) => {
         if (current.current !== of) return;
         if (cursor && gen.current !== null && r.generation !== gen.current) {
@@ -86,7 +91,7 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
         setD((prev) => (cursor && prev ? { ...r.data, hunks: [...prev.hunks, ...r.data.hunks] } : r.data));
         setLoading(false);
       },
-      (e: RequestError) => { if (current.current === of) { setError(e); setLoading(false); } },
+      (e: RequestError) => { if ((e as Error).name !== "AbortError" && current.current === of) { setError(e); setLoading(false); } },
     );
     // load calls itself to start over; the latest one is always the same function for a key
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -97,6 +102,7 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
     setD(null); setError(null); setOpened([]); setTop(0);
     if (box.current) box.current.scrollTop = 0;
     load();
+    return () => flying.current?.abort();
   }, [key, load]);
 
   useLayoutEffect(() => {
