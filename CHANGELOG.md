@@ -39,11 +39,28 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   stopped. Stop, a timeout or oversized output kills its whole process group. `local_only`
   refuses these providers, and summaries never use them. The run's `done` stats carry
   `spawn_ms` and `first_token_ms` for each round.
+- WebGL map: hovering or selecting a node lights its links and neighbours and fades the rest, so
+  a service with no links stands out. Zoomed out, links between two services (module level) or
+  two modules (file level) draw as one line, width by count, and split into single links as you
+  zoom in. Double click a node for its focus view; Back returns to the same camera.
+
+### Changed
+
+- WebGL map: links under 0.30 are hidden unless "Show weak links" is on in the legend, which now
+  shows on the WebGL map too. At most 15,000 single lines are drawn; the weakest fold into their
+  group's line. When most drawn links are from the last 30 days, their lime is softer.
+- WebGL map: a plain click selects without moving the camera; search, pins and links still fly to
+  the node. The level changes a little past each zoom mark, so it no longer flickers on a mark.
+- The focus view shows the 40 most-linked neighbours on each side and counts the rest.
 
 ### Fixed
 
 - `GET …/source` no longer answers an empty page when the first line asked for is over 64 KB: it
   sends that line cut at a character boundary, so a reader can page past it.
+- Picking a concept or an operation in search on the map opens Concepts or Contracts instead of
+  looking for a node with that id.
+- The + and - keys zoom the WebGL map.
+- Panning the WebGL map at file level no longer redraws every line on every frame.
 
 ## [0.4.0] - 2026-12-26
 

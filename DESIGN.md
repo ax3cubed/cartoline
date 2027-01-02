@@ -105,6 +105,18 @@ Links under 0.30 are hidden by default. An overridden link has a diamond at its 
 
 State chips share one vocabulary across header, panel and Ask: `Demo data` (demo hue), `14 commits behind HEAD` (warn), `Index v3 · built 2h ago` (muted), `Citation checked` (up, with a check), `Citation dropped` (down, with a cross), `Written by a model`, `Likely · 0.62`, `Overridden`. Chips are pills, 12px, 1px border in the chip's colour.
 
+### The WebGL map at scale
+
+Above 2,000 drawn elements the map is WebGL (`components/map/WebGLMap.tsx`). These rules keep it readable at 20k files and 100k links:
+
+- **Emphasis.** Hovering or selecting a node lights its own links and neighbours and fades everything else to 5% opacity. A node with no links lights alone, so it stands out. A trace lights its set the same way. The pointer leaving a node waits 120ms before the map un-fades.
+- **Bundles by zoom.** The service level draws one line per service pair. Zoomed out, the module level draws one line per service pair and the file level one line per module pair, between the discs drawn for them, with width by the square root of the count. They split into single links past 110% (module) and 300% (file). Once split, they hold down to 10% under the mark. Clicking a bundle zooms to where it splits.
+- **Level hysteresis.** The level changes only once the zoom is 6% past a mark (60% and 140%), so a camera resting on a mark never swaps levels back and forth.
+- **Edge budget.** At most 15,000 single lines are drawn. The weakest by score, then weight, fold into their group pair's line, so no weight is lost.
+- **Weak links.** Links under 0.30 are hidden on the WebGL map too, and the legend's "Show weak links" toggle shows them.
+- **Recent links at density.** When more than a quarter of the drawn lines were added in the last 30 days, lime draws at normal width and 0.6 opacity instead of 1.5x width and 0.9. This keeps a busy month from turning the map into one lime mass.
+- **Focus view.** Double click, Enter or "Open focus view" opens the focus view over the WebGL canvas, and Back or Escape returns to the same camera. Each side shows the 40 most-linked neighbours and counts the rest ("+K more").
+
 ## App shell (decision I9)
 
 - **Header** (60px): brand, workspace switcher with a `Demo data` chip, view tabs, search (`Cmd+K`), index status chip, pins slot, Ask, activity bell with unread count, settings. Components: `components/shell/AppShell.tsx`.
