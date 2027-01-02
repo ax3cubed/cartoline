@@ -1,6 +1,6 @@
 // FE-08 and FE-09: the zoom-to-level rule, bundle widths, roll-ups, layout and compare. Run with `pnpm check`.
 import assert from "node:assert/strict";
-import { bundleWidth, compare, hasLayout, layout, levelFor, owners, placeOf, rollUp, type Structure } from "./levels.ts";
+import { bundleWidth, compare, hasLayout, layout, levelAfter, levelFor, owners, placeOf, rollUp, type Structure } from "./levels.ts";
 import type { GraphSlice } from "../../lib/api/types.gen.ts";
 
 // zoom to level (board 00): fit is 50%; service below 60%, module 60–140%, file above
@@ -10,6 +10,29 @@ assert.equal(levelFor(50 / 60), "module");
 assert.equal(levelFor(50 / 140), "module");
 assert.equal(levelFor(50 / 141), "file");
 assert.equal(levelFor(0.05), "file");
+
+// hysteresis: a level changes only once the zoom is 6% past a mark, either way
+{
+  const at = (pct: number) => 50 / pct;
+  assert.equal(levelAfter(at(61), "service"), "service", "just past 60% stays at service");
+  assert.equal(levelAfter(at(63.7), "service"), "module");
+  assert.equal(levelAfter(at(59), "module"), "module", "just under 60% stays at module");
+  assert.equal(levelAfter(at(56.3), "module"), "service");
+  assert.equal(levelAfter(at(145), "module"), "module", "just past 140% stays at module");
+  assert.equal(levelAfter(at(148.5), "module"), "file");
+  assert.equal(levelAfter(at(135), "file"), "file", "just under 140% stays at file");
+  assert.equal(levelAfter(at(131), "file"), "module");
+  assert.equal(levelAfter(at(40), "file"), "service", "a jump across both marks lands where levelFor says");
+  assert.equal(levelAfter(at(300), "service"), "file");
+  // away from the marks, or already at the level levelFor names, it is levelFor
+  for (const pct of [10, 30, 50, 55, 66, 100, 130, 150, 220, 400, 60, 140]) {
+    for (const lv of ["service", "module", "file"] as const) {
+      const near = Math.abs(pct - 60) <= 60 * 0.06 || Math.abs(pct - 140) <= 140 * 0.06;
+      if (!near) assert.equal(levelAfter(at(pct), lv), levelFor(at(pct)), `${pct}% from ${lv}`);
+    }
+    assert.equal(levelAfter(at(pct), levelFor(at(pct))), levelFor(at(pct)));
+  }
+}
 
 // bundle width: proportional to the square root of the count, never under one link's width
 assert.equal(bundleWidth(1), 1);
