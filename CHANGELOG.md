@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-02
+
 ### Added
 
 - A code viewer and a diff viewer. `View code` on a file in Details opens its source over the
@@ -23,7 +25,6 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   by a seek, not a scan of the whole history (a 20k-file commit over 2M versions: 4.7 s of scans
   to 5 ms). A format 6 index is migrated on the next sync or serve; a format 6 binary still reads
   a format 7 index.
-
 - Java imports: class, wildcard and static imports, resolved under each file's own source root
   (from its path and package) and the `src/main/java` and `src/test/java` of Maven and Gradle
   modules; a wildcard links to the package folder.
@@ -203,7 +204,8 @@ First release. An interactive map running on a bundled demo workspace called `no
 - "Ask the map": a deterministic graph engine that answers questions about the impact of a change, the path between two things, what changed since a date, and what something does. Answers cite the files and commits used as clickable evidence.
 - `pnpm check`: assertions over the demo data and the Ask engine.
 
-[Unreleased]: https://github.com/ax3cubed/cartoline/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/ax3cubed/cartoline/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/ax3cubed/cartoline/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/ax3cubed/cartoline/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/ax3cubed/cartoline/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ax3cubed/cartoline/compare/v0.2.0...v0.3.0
