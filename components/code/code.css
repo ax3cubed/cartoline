@@ -1,0 +1,52 @@
+/* code-, diff-: the code pane, the diff view and the overlay that holds them on the map (SRV-08). Tokens from globals.css. */
+.code-overlay { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; display: flex; flex-direction: column; min-width: 360px; max-width: calc(100% - 48px);
+  background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow-3); }
+.code-grip { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; touch-action: none; }
+.code-grip:hover, .code-grip:focus-visible { background: var(--accent-soft); }
+.code-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.code-head h2 { margin: 0; font-size: 0.875rem; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-head p { margin: 0; color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.code-head .lm-seg { margin-left: auto; }
+.code-pane, .diff { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.code-tools { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 0.8125rem; }
+.code-tools .btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; }
+.code-count, .code-msg { color: var(--muted); }
+.code-outline select { height: 30px; max-width: 240px; padding: 0 8px; border-radius: 8px; background: var(--slab); color: var(--text); border: 1px solid var(--line); }
+.code-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.code-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--canvas); outline-offset: -2px; }
+/* as wide as the widest line loaded (set inline, in ch of the code font), so a long line scrolls sideways */
+.code-body { position: relative; min-width: 100%; font: 12px/20px var(--font-mono), ui-monospace, monospace; }
+.code-block { position: absolute; left: 0; right: 0; }
+.code-row, .diff-row { display: flex; align-items: stretch; white-space: pre; font: 12px/20px var(--font-mono), ui-monospace, monospace; }
+.code-row.is-on { background: var(--accent-soft); }
+.code-row.is-loading .code-text::after { content: ""; display: inline-block; width: 40%; height: 8px; border-radius: 4px; background: var(--slab); }
+.code-num { flex: none; width: 56px; padding: 0 10px 0 0; text-align: right; color: var(--faint); user-select: none; font: inherit; }
+button.code-num:hover { color: var(--text); }
+.code-text { flex: 1; min-width: 0; padding: 0 12px 0 8px; font: inherit; color: var(--body); }
+.code-more { color: var(--muted); font-style: italic; }
+.code-error { margin: auto; max-width: 460px; padding: 24px; text-align: center; color: var(--muted); font-size: 0.875rem; }
+.code-error b { color: var(--text); font-size: 1rem; }
+.code-error p { margin: 8px 0 0; line-height: 1.55; }
+/* the highlighter's four kinds */
+.hl-c { color: var(--muted); font-style: italic; }
+.hl-s { color: var(--up); }
+.hl-k { color: var(--accent); }
+.hl-n { color: var(--warn); }
+/* diffs */
+.diff-status { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line2); color: var(--body); font-size: 0.75rem; white-space: nowrap; }
+.diff-status.is-added { color: var(--up); border-color: var(--up-line); }
+.diff-status.is-deleted { color: var(--down); border-color: var(--down-line); }
+.diff-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 0.75rem var(--font-mono), monospace; color: var(--body); }
+.diff-plus { color: var(--up); }
+.diff-minus { color: var(--down); }
+.diff-cell { flex: 1; min-width: 0; display: flex; overflow: hidden; }
+.diff-row.is-pair .diff-cell + .diff-cell { border-left: 1px solid var(--line); }
+.diff-cell.is-add { background: var(--up-bg); }
+.diff-cell.is-del { background: var(--down-bg); }
+.diff-cell.is-empty { background: var(--slab); }
+.diff-cell mark { background: var(--accent-soft); color: var(--text); border-radius: 2px; }
+.diff-sign { flex: none; width: 14px; color: var(--muted); user-select: none; }
+.diff-head, .diff-gap { display: flex; align-items: center; padding: 0 12px; font: 12px/20px var(--font-mono), ui-monospace, monospace; color: var(--muted); background: var(--slab); white-space: pre; overflow: hidden; }
+.diff-gap button { color: var(--accent); font: inherit; }
+.diff-gap button:hover, .diff-gap button:focus-visible { text-decoration: underline; }
+@media (max-width: 1180px) { .code-overlay { left: 0; width: auto !important; max-width: none; } .code-grip { display: none; } }

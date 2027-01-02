@@ -46,7 +46,21 @@ pub const MIGRATIONS: &[Step] = &[
     (4, V5),
     // v6 stores each distinct fact payload once.
     (5, V6),
+    // v7 indexes versions and paths by seq.
+    (6, V7),
 ];
+
+/// Format 7: `file_version` and `file_path` indexed by seq, so the files a commit changed are a
+/// seek (O(log n + k)) instead of a scan of every version in the history. Indexes only, so any
+/// format 6 reader still reads it.
+const V7: &str = "CREATE INDEX file_path_seq ON file_path (from_seq, file);
+     CREATE INDEX file_version_from ON file_version (from_seq, file);
+     CREATE INDEX file_version_to ON file_version (to_seq, file) WHERE to_seq IS NOT NULL;";
+
+/// Takes a format 7 file back to format 6 (test support).
+#[doc(hidden)]
+pub const UNDO_V7: &str =
+    "DROP INDEX file_path_seq; DROP INDEX file_version_from; DROP INDEX file_version_to;\n";
 
 /// Format 6: each distinct payload moves to `fact_payload`, keyed by its SHA-256 (the `sha256()`
 /// [`migrate_with`] registers), and `fact` keeps a pointer to it. Nothing is re-extracted: the facts
@@ -244,11 +258,11 @@ pub const UNDO_V4: &str = concat!(
     // ---- XS-23 owners: end ----
 );
 
-/// Takes a current file back to format 2: format 6's change, then format 5's additions, then
-/// format 4's, then format 3's.
+/// Takes a current file back to format 2: format 7's indexes, format 6's change, then format 5's
+/// additions, then format 4's, then format 3's.
 #[doc(hidden)]
 pub fn undo_to_v2() -> String {
-    format!("{UNDO_V6} {UNDO_V5} {UNDO_V4} {UNDO_V3}")
+    format!("{UNDO_V7} {UNDO_V6} {UNDO_V5} {UNDO_V4} {UNDO_V3}")
 }
 
 /// The tables and columns format 4 adds, as `schema.sql` declares them; one delimited block per

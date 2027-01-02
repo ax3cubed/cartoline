@@ -4,13 +4,20 @@
 // Previous and Next step the merged first-parent timeline (I9). Messages, authors and paths are repo text.
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { ChevronLeft, ChevronRight, Copy, GitCommit } from "lucide-react";
-import type { CommitImpact as Impact } from "@/lib/api";
+import type { ChangedFile, CommitImpact as Impact } from "@/lib/api";
 import { getText } from "@/lib/api/client";
 import { useCommits, useWsRead, wsRoute } from "@/lib/api/live";
+import { usePaged } from "@/lib/api/paged";
+import { savedMode, saveMode, type DiffMode } from "../code/DiffView";
 import { AsideTop, Cell, Chip, KeyHint, NodeLink, Page, ViewSplit, fmtDate, useHashState, useNames, useView } from "./shared";
 import VGrid from "./VGrid";
 import "./commitImpact.css";
+
+// SRV-08: a file's diff in the aside, in its own chunk
+const DiffView = dynamic(() => import("../code/DiffView"), { ssr: false });
+const CHANGE: Record<ChangedFile["change"], string> = { added: "Added", modified: "Changed", deleted: "Deleted", renamed: "Moved" };
 
 const TYPE: Record<Impact["added_links"][number]["kind"], string> = { imports: "Import", calls: "Call", http: "HTTP", event: "Event", db: "Table read" };
 const BACK = "/impact";
@@ -34,6 +41,14 @@ export default function CommitImpact() {
     const touched = [...new Set([...impact.added_links, ...impact.removed_links].map((l) => l.from))];
     return touched.map((f) => ({ id: f, a: impact.added_links.filter((l) => l.from === f).length, r: impact.removed_links.filter((l) => l.from === f).length }));
   }, [impact]);
+  // every file the commit changed, binary and moved ones too, 50 a page. A commit on an open branch overlay isn't in
+  // the indexed timeline, so it has no file list or diffs yet
+  const onOverlay = !!impact?.overlay;
+  const changed = usePaged<ChangedFile>(ws, impact && !onOverlay ? wsRoute(ws, `commits/${encodeURIComponent(impact.commit.sha)}/files`) : null);
+  const fileSel = onOverlay ? undefined : h.get("file");
+  const [mode, setMode] = useState<DiffMode>("inline");
+  useEffect(() => { setMode(savedMode()); }, []);
+  const diffMode: DiffMode = h.get("dmode") === "split" ? "split" : h.get("dmode") === "inline" ? "inline" : mode;
   const [md, setMd] = useState("");
   const [msg, setMsg] = useState("");
   const [fallback, setFallback] = useState(false);
@@ -51,7 +66,7 @@ export default function CommitImpact() {
     try { await navigator.clipboard.writeText(text); setFallback(false); setMsg("Copied as Markdown."); }
     catch { setFallback(true); setMsg("Clipboard access was refused. The Markdown is selected below. Press Ctrl+C or Cmd+C to copy it."); }
   };
-  const go = (to?: string | null) => { if (to) h.set({ sha: to, row: undefined }); };
+  const go = (to?: string | null) => { if (to) h.set({ sha: to, row: undefined, file: undefined }); };
   const added = impact?.added_links ?? [], removed = impact?.removed_links ?? [];
   const links = [...added.map((l) => [l, true] as const), ...removed.map((l) => [l, false] as const)].map(([l, add]) => ({ id: `${l.id}>${add}`, l, add }));
   const sel = links.find((x) => x.id === h.get("row")) ?? links[0];
@@ -68,7 +83,7 @@ export default function CommitImpact() {
           purpose={`${impact.commit.message}. ${impact.commit.repo} · ${impact.commit.author} · ${fmtDate(impact.commit.date)}.`}
           toolbar={<>
             <label className="view-select">Commit
-              <select className="ci-pick" value={impact.commit.sha} onChange={(e) => h.set({ sha: e.target.value, row: undefined })}>
+              <select className="ci-pick" value={impact.commit.sha} onChange={(e) => h.set({ sha: e.target.value, row: undefined, file: undefined })}>
                 {[...list].reverse().map((c) => <option key={c.sha} value={c.sha}>{fmtDate(c.date)} · {c.sha.slice(0, 7)} · {c.message.slice(0, 120)}</option>)}
               </select>
             </label>
@@ -79,7 +94,17 @@ export default function CommitImpact() {
               <Link className="btn view-btn" href={`/#commit=${impact.commit.sha}&back=${BACK}`}>Open map at this commit</Link>
             </div>
           </>}
-          aside={<>
+          aside={fileSel ? (
+            <>
+              <div className="view-aside-top"><button type="button" className="btn view-btn" onClick={() => h.set({ file: undefined })}><ChevronLeft size={14} aria-hidden />Back to the links</button></div>
+              <div className="ci-diff">
+                <DiffView ws={ws!} node={fileSel} commit={impact.commit.sha} mode={diffMode}
+                  onMode={(m) => { setMode(m); saveMode(m); h.set({ dmode: m }); }}
+                  onOpen={(c) => { location.href = `/#commit=${c}&code=${encodeURIComponent(fileSel)}&back=${BACK}`; }}
+                  onCommit={(c) => h.set({ sha: c })} />
+              </div>
+            </>
+          ) : <>
             {sel ? (
               <>
                 <AsideTop map={sel.l.from} back={BACK} />
@@ -98,7 +123,7 @@ export default function CommitImpact() {
             <p className="view-note">These depend on the files whose links changed, directly or through another file.</p>
             <h2>Files touched · {files.length}</h2>
             {files.length === 0 ? <p className="view-note">No files with changed links.</p> : (
-              <div className="view-list">{files.map((f) => <div key={f.id} className="ci-lk"><NodeLink id={f.id} back={BACK} label={name(f.id)} /><span className="view-muted">{[f.a && `${f.a} ${f.a === 1 ? "link" : "links"} added`, f.r && `${f.r} ${f.r === 1 ? "link" : "links"} removed`].filter(Boolean).join(", ")}</span></div>)}</div>
+              <div className="view-list">{files.map((f) => <div key={f.id} className="ci-lk"><NodeLink id={f.id} back={BACK} label={name(f.id)} /><span className="view-muted">{[f.a && `${f.a} ${f.a === 1 ? "link" : "links"} added`, f.r && `${f.r} ${f.r === 1 ? "link" : "links"} removed`].filter(Boolean).join(", ")}</span>{!onOverlay && <button type="button" className="btn view-btn" onClick={() => h.set({ file: f.id })}>Diff</button>}</div>)}</div>
             )}
           </>}>
           <div className="ci-summary" role="status">
@@ -123,6 +148,21 @@ export default function CommitImpact() {
                 )} />
               <KeyHint t="shows the file on the map." />
             </>
+          )}
+          <h2 className="ci-h">Changed files{changed.rows.length ? ` · ${changed.rows.length}${changed.hasMore ? "+" : ""}` : ""}</h2>
+          {onOverlay ? <p className="view-note">This commit is on an open branch, not the indexed one, so its files and diffs aren&apos;t listed yet.</p> : changed.error ? <p className="view-note" role="alert">{changed.error.what}.</p> : (
+            <VGrid rows={changed.rows} rowId={(f) => f.file} label="Files this commit changed" cols="ci-fcols" sel={fileSel} select={(file) => h.set({ file })}
+              hasMore={changed.hasMore} more={changed.more} loading={changed.loading || changed.loadingMore} rowHeight={44} maxHeight={440}
+              traceHref={(id) => `/#focus=${encodeURIComponent(id)}&back=${BACK}`}
+              empty={<p className="view-note">This commit changed no files the index reads.</p>}
+              head={<><span role="columnheader">Change</span><span role="columnheader">File</span><span role="columnheader">Lines</span></>}
+              render={(f) => (
+                <>
+                  <Cell className={f.change === "added" ? "ci-add" : f.change === "deleted" ? "ci-rem" : ""}>{CHANGE[f.change]}</Cell>
+                  <Cell><span className="view-mono" title={f.old_path ? `${f.old_path} → ${f.path}` : f.path}>{f.old_path ? `${f.old_path} → ${f.path}` : f.path}</span></Cell>
+                  <Cell>{f.added == null ? <span className="view-muted">no line diff</span> : <><span className="ci-add">+{f.added}</span> <span className="ci-rem">−{f.removed}</span></>}</Cell>
+                </>
+              )} />
           )}
         </ViewSplit>
       )}

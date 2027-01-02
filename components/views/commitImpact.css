@@ -12,3 +12,8 @@
 .view-select .ci-pick { min-width: min(100%, 440px); max-width: 100%; }
 .ci-ep { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; align-items: center; }
 .ci-lk { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+/* SRV-08: every file the commit changed, and a file's diff in the aside */
+.ci-h { margin: 16px 0 8px; font-size: 0.9375rem; }
+.ci-fcols { grid-template-columns: 80px minmax(0, 1fr) 110px; }
+.ci-lk .view-btn { align-self: flex-start; padding: 2px 10px; }
+.ci-diff { display: flex; flex-direction: column; height: min(72vh, 760px); min-height: 320px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }

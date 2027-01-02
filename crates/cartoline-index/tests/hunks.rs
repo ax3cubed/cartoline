@@ -8,7 +8,7 @@ use std::process::Command;
 use cartoline_facts::FactCache;
 use cartoline_git::fixture::Fixture;
 use cartoline_index::build_single;
-use cartoline_index::hunks::{Hunk, MAX_HUNKS, diff, hunks};
+use cartoline_index::hunks::{Hunk, MAX_HUNKS, diff, hunks, unified};
 use cartoline_index::sync::{SyncOptions, SyncOutcome, Workspace, sync};
 use cartoline_index::timeline::RepoSpec;
 use cartoline_store::Index;
@@ -418,7 +418,38 @@ fn lcs(a: &[&str], b: &[&str]) -> usize {
     t[a.len()][b.len()]
 }
 
+/// The viewer's uncapped hunks go past the stored cap, and the stored ones are their first 200.
+#[test]
+fn unified_is_uncapped_and_diff_is_its_prefix() {
+    let a = lines(1000, |i| format!("line {i}"));
+    let b = lines(1000, |i| {
+        if i % 3 == 0 {
+            format!("edited {i}")
+        } else {
+            format!("line {i}")
+        }
+    });
+    let all = unified(a.as_bytes(), b.as_bytes());
+    assert!(all.len() > MAX_HUNKS, "{}", all.len());
+    assert_eq!(diff(a.as_bytes(), b.as_bytes()), all[..MAX_HUNKS]);
+    assert!(unified(b"a\0b\n", b"c\n").is_empty(), "binary has no hunks");
+    assert!(unified(b"same\n", b"same\n").is_empty());
+}
+
 proptest! {
+    /// The stored hunks are exactly the viewer's cut to the cap, so the two never drift apart.
+    #[test]
+    fn diff_is_unified_truncated(
+        a in prop::collection::vec(0u8..6, 0..300),
+        b in prop::collection::vec(0u8..6, 0..300),
+    ) {
+        let text = |v: &[u8]| v.iter().map(|n| format!("l{n}\n")).collect::<String>();
+        let (ta, tb) = (text(&a), text(&b));
+        let mut all = unified(ta.as_bytes(), tb.as_bytes());
+        all.truncate(MAX_HUNKS);
+        prop_assert_eq!(diff(ta.as_bytes(), tb.as_bytes()), all);
+    }
+
     /// Over random texts from a tiny alphabet of lines: the hunks are ordered and separated, they
     /// rebuild the new text from the old, and they are a minimal edit.
     #[test]

@@ -131,6 +131,26 @@ Keys come from the keymap (see Keyboard): `]` toggles the sidebar, `/` opens Ask
 - **Details:** sticky node header, then a jump bar (Overview, Connections, Changes, Corrections) over collapsible sections in that order. Inspectors push onto a back stack with a `‹ Back` crumb. Scroll resets on selection change.
 - **Ask** (Cartoline AI, mark `components/brand/AiMark.tsx`, board B1): one chat in three modes sharing one store (`components/ask/store.ts`, `cartoline:ask`): **Sidebar** (this tab), **Floating** (a movable, resizable panel on any route, minimises to a launcher) and **Full page** (`/ask`, laid out like Claire: no sidebar, past chats in a header history menu, a 660px conversation column, the composer as the hero of a new chat). An "Open in" menu switches modes; leaving the sidebar closes it. The composer (`components/ask/Composer.tsx`) is assistant-ui's `ComposerPrimitive` with `@` and `/` suggestions, one focus ring on the container, Enter sends, Shift+Enter breaks a line, Stop replaces Send while streaming. In the sidebar: thread oldest first, "Past questions" folded at the top, composer pinned to the bottom with the model picker, a removable `@name` context chip, suggestion chips only while the thread is empty. A citation selects the node and switches to Details with a `‹ Back to answer` crumb. An answer holds only sentences that passed the citation checker; when the checker removed some, a `--down` notice (cross icon, below the text, above the evidence chips) reads as board G13 does: `1 citation was dropped. The model cited <s>label</s>, but <why>. The sentence that relied on it was removed.` (up to three citations named, struck through in mono; a removed sentence that cited nothing is counted after them), and the Inspector lists the removed sentences. The steps list ends with `Checked citations against the index` and its count on the right, `6 of 7 kept`.
 
+## Code overlay (SRV-08, `components/code/`)
+
+A file's code and its changes open over the map canvas, docked left of the right sidebar, so the map stays in view beside them. It is not a route and not a view tab.
+
+| Aspect | Rule |
+| --- | --- |
+| Opens from | Details: `View code` on a file, and `Diff` or `View` on each row of its `Changes` section |
+| Follows | While it is open, selecting a file on the map, in the rail or from search opens that file in it. Search still only focuses a file when it is closed |
+| Commit | The map's own `at`: scrub the timeline and the code follows. `View` on a change moves the map to that commit |
+| Width | 720px by default, resizable from 360px by dragging its left edge (arrow keys too), kept in `localStorage` `cartoline:code-w` |
+| Below 1180px | Covers the whole canvas |
+| Close | `Esc` inside it, or its close button |
+| Code pane | 20px monospace rows with line numbers; only the rows in view and 8 either side are in the DOM, and 400-line pages load around them. Lines over 4,000 characters show their start and how much was left out. `Go to symbol`, `Copy path`, `Copy path:line` |
+| Diff view | Inline or split, one virtualiser for both; split falls back to inline below 900px of its own width. The default is kept in `localStorage` `cartoline:diff`. Gap rows open 200 unchanged lines at a time |
+| Highlighting | Lexical, `.hl-c` comments, `.hl-s` strings, `.hl-k` keywords, `.hl-n` numbers. Repo text is rendered as text, never as HTML |
+
+Impact shows the same diff in its aside: `Diff` on a `Files touched` row or a row of `Changed files` sets `file=<id>`.
+
+Editors: there is no "open in editor" yet. Editor settings only set up MCP, so the panel offers `Copy path` and `Copy path:line` instead.
+
 ## ViewSplit (views)
 
 Entrypoints, Contracts, Concepts, Coverage and Impact share one layout: a list or table on the left, the selected item's detail on the right, one `<h1>` and a one-line purpose above. Rows are a single tab stop with arrow keys (roving tabindex). Selection lives in the URL hash. Below 900px the detail stacks under the list. A view links to the map as `/#focus=<id>&back=<route>` or `/#trace=<id>&back=<route>`, and the map shows a `‹ Back to <View>` chip.
@@ -147,11 +167,13 @@ View state that must survive a reload lives in the URL hash as `#key=value&key=v
 | | `back=<route>` | Show the `‹ Back to <View>` chip that returns to the view |
 | | `renderer=webgl` | Force the WebGL map |
 | | `ask` or `ask=<question>` | Open the floating Ask |
+| | `code=<file id>`, `line=<n>` | Open the code overlay on that file, at that line |
+| | `diff=<file id>`, `dsha=<sha>`, `base=<sha>`, `dmode=inline\|split` | Open the overlay on that file's diff at `dsha` (the map's commit by default), against `base` or the first parent |
 | `/entrypoints` | `row`, `kind`, `sort`, `q` | Selected row, kind filter, sort order, search text |
 | `/contracts` | `row`, `spec` | Selected operation, selected spec |
 | `/concepts` | `concept` | Selected concept |
 | `/coverage` | `row` | Selected gap |
-| `/impact` | `sha`, `row` | Commit, selected link |
+| `/impact` | `sha`, `row`, `file`, `dmode` | Commit, selected link, the file whose diff the aside shows, its layout |
 | `/rules` | `rule` | Selected rule |
 | any view | `empty`, `indexing` (bare) | Force the empty or the building-index state |
 

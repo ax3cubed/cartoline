@@ -901,13 +901,14 @@ impl Snapshot<'_> {
         Ok((out, operation))
     }
 
-    /// For `GET …/source`: the repo folder and blob id of a file node at a commit, read from the
-    /// index only, so the route can never name an object or a path itself (SRV-08 security).
+    /// For `GET …/source`: the repo folder and blob id of a file node at a commit, and the sha the
+    /// commit resolved to, read from the index only, so the route can never name an object or a
+    /// path itself (SRV-08 security).
     pub fn source_blob(
         &self,
         reference: &str,
         commit: &At,
-    ) -> Result<(std::path::PathBuf, Vec<u8>), QueryError> {
+    ) -> Result<(std::path::PathBuf, Vec<u8>, String), QueryError> {
         let c = self.resolve_at(commit)?;
         let row = self.resolve_row(reference, c.seq)?;
         let found: Option<(String, Vec<u8>)> = self
@@ -925,7 +926,7 @@ impl Snapshot<'_> {
             what: "the node has no file content at that commit".into(),
             action: "pass a file node and a commit at which it exists".into(),
         })?;
-        Ok((repo.into(), blob))
+        Ok((repo.into(), blob, c.sha))
     }
 }
 

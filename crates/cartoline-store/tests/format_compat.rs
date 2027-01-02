@@ -12,9 +12,10 @@
 //! plus one marker row; then add the version to `GOLDENS`. Never regenerate a golden for a format
 //! that has been released: it is the frozen sample of what that release wrote.
 //!
-//! Covered: the current golden (format 6, unreleased, so it may be regenerated until release), the
-//! frozen format 5 golden (migrated, with facts added to it in the old layout), older formats 5, 4,
-//! 3 and 2 made from the current golden with the `UNDO_V*` blocks that migrate.rs keeps for tests,
+//! Covered: the current golden (format 7, unreleased, so it may be regenerated until release), the
+//! frozen format 6 and 5 goldens (migrated; format 5 with facts added to it in the old layout),
+//! older formats 6, 5, 4, 3 and 2 made from the current golden with the `UNDO_V*` blocks that
+//! migrate.rs keeps for tests,
 //! an unknown older format (rebuild), newer-but-readable and newer-and-unreadable. Format 1 can't
 //! be produced from the current code (its undo isn't kept), so only its migration step is
 //! exercised, by the unit tests in `src/tests.rs`.
@@ -22,13 +23,13 @@
 use std::path::{Path, PathBuf};
 
 use cartoline_core::{ExitCode, Explain};
-use cartoline_store::migrate::{self, UNDO_V4, UNDO_V5, UNDO_V6};
+use cartoline_store::migrate::{self, UNDO_V4, UNDO_V5, UNDO_V6, UNDO_V7};
 use cartoline_store::writer::WriterLock;
 use cartoline_store::{FORMAT_VERSION, Index, State, StoreError};
 use rusqlite::Connection;
 
 /// Every golden, oldest first. The last must be `FORMAT_VERSION`.
-const GOLDENS: &[i64] = &[5, 6];
+const GOLDENS: &[i64] = &[5, 6, 7];
 const MARKER: &str = "golden-marker";
 
 fn golden_path(v: i64) -> PathBuf {
@@ -184,10 +185,11 @@ fn each_golden_opens_or_migrates_to_the_current_shape() {
 #[test]
 fn older_formats_migrate_and_keep_their_rows() {
     let want = fresh_shape();
-    let cases: [(i64, String); 4] = [
-        (5, UNDO_V6.to_string()),
-        (4, format!("{UNDO_V6} {UNDO_V5}")),
-        (3, format!("{UNDO_V6} {UNDO_V5} {UNDO_V4}")),
+    let cases: [(i64, String); 5] = [
+        (6, UNDO_V7.to_string()),
+        (5, format!("{UNDO_V7} {UNDO_V6}")),
+        (4, format!("{UNDO_V7} {UNDO_V6} {UNDO_V5}")),
+        (3, format!("{UNDO_V7} {UNDO_V6} {UNDO_V5} {UNDO_V4}")),
         (2, migrate::undo_to_v2()),
     ];
     for (v, undo) in cases {

@@ -16,7 +16,9 @@ mod adapters;
 pub mod agents;
 pub mod ai;
 pub mod ask;
+mod blobs;
 mod corrections;
+mod diff;
 #[doc(hidden)]
 pub mod fuzzing;
 mod guard;

@@ -23,17 +23,29 @@ export type ConfidenceLevel = "exact" | "likely" | "guessed";
  */
 export type NodeId = string;
 /**
+ * How a commit changed a file. `renamed` (moved, with or without an edit) comes from
+ * `…/commits/{sha}/files` and `…/nodes/{id}/versions` only.
+ *
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "FileChange".
+ */
+export type FileChange = "added" | "modified" | "deleted" | "renamed";
+/**
+ * What a file diff is. `binary`, `lfs` and `too_large` come with no hunks (`/diff` answers them
+ * with 200, so a commit's file list can say so); `unchanged` means the file didn't change at that
+ * commit, and `last_change` says where it last did.
+ *
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "DiffStatus".
+ */
+export type DiffStatus = "added" | "deleted" | "modified" | "renamed" | "unchanged" | "binary" | "lfs" | "too_large";
+/**
  * A repository in a workspace: its canonical path's registry key.
  *
  * This interface was referenced by `CartolineApi`'s JSON-Schema
  * via the `definition` "RepoId".
  */
 export type RepoId = string;
-/**
- * This interface was referenced by `CartolineApi`'s JSON-Schema
- * via the `definition` "FileChange".
- */
-export type FileChange = "added" | "modified" | "deleted";
 /**
  * `lib/model.ts` Evidence kinds, `name-match` spelled `name_match`.
  *
@@ -529,6 +541,8 @@ export interface CartolineApi {
   AgentInstall: AgentInstall;
   AgentStatus: AgentStatus;
   AskCommand: AskCommand;
+  ChangedFile: ChangedFile;
+  CodeDiff: CodeDiff;
   Commit: Commit;
   CommitContractVersion: CommitContractVersion;
   CommitFile: CommitFile;
@@ -548,6 +562,9 @@ export interface CartolineApi {
   CreateWorkspace: CreateWorkspace;
   CreatedWorkspace: CreatedWorkspace;
   CrossServiceCounts: CrossServiceCounts;
+  DiffHunk: DiffHunk;
+  DiffSide: DiffSide;
+  DiffStatus: DiffStatus;
   DiscoverRequest: DiscoverRequest;
   Discovery: Discovery;
   Entrypoint: Entrypoint;
@@ -560,6 +577,7 @@ export interface CartolineApi {
   FileChange: FileChange;
   FileDiff: FileDiff;
   FileHunks: FileHunks;
+  FileVersion: FileVersion;
   Freshness: Freshness;
   FsEntry: FsEntry;
   GraphParams: GraphParams;
@@ -729,6 +747,99 @@ export interface AskCommand {
   summary: string;
 }
 /**
+ * `GET …/commits/{sha}/files`: one file the commit changed, binary and moved files included.
+ * `added` and `removed` are the stored hunks' line counts, null when none are stored (binary, over
+ * 1 MB, an exact move, or indexed before hunks were kept).
+ *
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "ChangedFile".
+ */
+export interface ChangedFile {
+  added?: number | null;
+  change: FileChange;
+  file: NodeId;
+  old_path?: string | null;
+  path: string;
+  removed?: number | null;
+}
+/**
+ * `GET …/diff`: a file at a commit against its first parent, or against `base`. At most 5,000
+ * lines and 256 KB an answer; `next_cursor` asks for the lines after, inside a group when one is
+ * over the caps.
+ *
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "CodeDiff".
+ */
+export interface CodeDiff {
+  /**
+   * Lines added and removed over the whole diff, not only this page.
+   */
+  added: number;
+  file: NodeId;
+  hunks: DiffHunk[];
+  /**
+   * For `unchanged`: the commit the file last changed at, up to this one.
+   */
+  last_change?: CommitRef | null;
+  new?: DiffSide | null;
+  new_total?: number | null;
+  next_cursor?: string | null;
+  old?: DiffSide | null;
+  /**
+   * Line counts of each side, when its text was read.
+   */
+  old_total?: number | null;
+  removed: number;
+  /**
+   * Percent, for a move with an edit.
+   */
+  similarity?: number | null;
+  status: DiffStatus;
+}
+/**
+ * One group of changes with its context, as `git diff` prints it: `@@ -old_start,old_len
+ * +new_start,new_len @@`, then each line with a ' ', '+' or '-' prefix.
+ *
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "DiffHunk".
+ */
+export interface DiffHunk {
+  lines: string[];
+  /**
+   * A line over 4 KB was cut.
+   */
+  long_line: boolean;
+  new_len: number;
+  new_start: number;
+  old_len: number;
+  old_start: number;
+  /**
+   * The group alone is over the answer's cap, so this piece stops early and the next page
+   * (`next_cursor`) starts with the rest of it. The header numbers only the lines sent.
+   */
+  truncated: boolean;
+}
+/**
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "CommitRef".
+ */
+export interface CommitRef {
+  seq: number;
+  sha: string;
+}
+/**
+ * One side of a file diff: the path the file had, the commit that version came in with, and the
+ * blob id (hex). Page its text with `…/source?node=<file>&commit=<commit.sha>`.
+ *
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "DiffSide".
+ */
+export interface DiffSide {
+  blob: string;
+  commit: CommitRef;
+  path: string;
+}
+/**
  * This interface was referenced by `CartolineApi`'s JSON-Schema
  * via the `definition` "Commit".
  */
@@ -852,14 +963,6 @@ export interface Link {
   kind: LinkKind;
   removed?: CommitRef | null;
   to: NodeId;
-}
-/**
- * This interface was referenced by `CartolineApi`'s JSON-Schema
- * via the `definition` "CommitRef".
- */
-export interface CommitRef {
-  seq: number;
-  sha: string;
 }
 /**
  * The server sends `level`; clients never derive it from `score` (ruling R20).
@@ -1698,6 +1801,20 @@ export interface FileDiff {
   applied: boolean;
   diff: string;
   file: string;
+}
+/**
+ * `GET …/nodes/{id}/versions`: one commit that changed a file, newest first.
+ *
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "FileVersion".
+ */
+export interface FileVersion {
+  added?: number | null;
+  change: FileChange;
+  commit: Commit;
+  old_path?: string | null;
+  path: string;
+  removed?: number | null;
 }
 /**
  * What every read says about how current the index is (D1).

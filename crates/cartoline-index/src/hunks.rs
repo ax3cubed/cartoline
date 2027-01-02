@@ -41,8 +41,17 @@ pub struct Hunk {
 pub type StepHunks = HashMap<String, Vec<Hunk>>;
 
 /// The hunks of `after` against `before`: none for a binary file, for equal text, or for a text
-/// that isn't a change to read. At most [`MAX_HUNKS`], the first ones.
+/// that isn't a change to read. At most [`MAX_HUNKS`], the first ones: what the index stores.
 pub fn diff(before: &[u8], after: &[u8]) -> Vec<Hunk> {
+    let mut h = unified(before, after);
+    h.truncate(MAX_HUNKS);
+    h
+}
+
+/// Every hunk of `after` against `before`, uncapped: what the diff viewer reads (SRV-08 `/diff`).
+/// [`diff`] is this cut to [`MAX_HUNKS`], so the viewer and the stored rows never disagree. Bounded
+/// by the line count of the inputs (each at most `MAX_BLOB_BYTES`), 16 bytes a hunk.
+pub fn unified(before: &[u8], after: &[u8]) -> Vec<Hunk> {
     if before == after || is_binary(before) || is_binary(after) {
         return Vec::new();
     }
@@ -50,7 +59,6 @@ pub fn diff(before: &[u8], after: &[u8]) -> Vec<Hunk> {
     let mut d = Diff::compute(Algorithm::Myers, &input);
     d.postprocess_lines(&input);
     d.hunks()
-        .take(MAX_HUNKS)
         .map(|h| {
             let start = |r: &std::ops::Range<u32>| if r.is_empty() { r.start } else { r.start + 1 };
             Hunk {
@@ -63,7 +71,8 @@ pub fn diff(before: &[u8], after: &[u8]) -> Vec<Hunk> {
         .collect()
 }
 
-fn is_binary(b: &[u8]) -> bool {
+/// git's binary test, shared with the diff viewer so both refuse the same files.
+pub fn is_binary(b: &[u8]) -> bool {
     b[..b.len().min(BINARY_PROBE)].contains(&0)
 }
 

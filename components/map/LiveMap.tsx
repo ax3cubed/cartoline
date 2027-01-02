@@ -26,6 +26,7 @@ import Timeline, { DAY, type Tick } from "../timeline/Timeline";
 import { nearest } from "../timeline/bins";
 import { toast } from "../shell/toast";
 import { parse, safeBack, toLink, type ViewState } from "@/lib/viewState";
+import { readTarget, writeTarget, type CodeTarget } from "@/lib/code/target";
 import ShareBar from "./ShareBar";
 import { download, fileName, MAX_SVG_ELEMENTS, pngFromSvg, svgFile, svgElements, type GLExport } from "./share";
 import TableView from "./TableView";
@@ -50,6 +51,8 @@ import "./liveMap.css";
 
 // sigma and graphology load with the WebGL map, not with every page
 const WebGLMap = dynamic(() => import("./WebGLMap"), { ssr: false });
+// SRV-08: the code and diff overlay, in its own chunk (with its highlighter), fetched when it first opens
+const CodeOverlay = dynamic(() => import("../code/CodeOverlay"), { ssr: false });
 
 /** The map route on the index. Without the binary (a static host, `pnpm dev`) there is no index to draw. */
 export default function MapRoute() {
@@ -167,7 +170,14 @@ function LiveMap() {
   // compare runs earlier against later, whichever handle is which
   const bEarlier = cmp ? cmp.b < cmp.a : false;
 
-  // the hash: #focus, #trace, #commit, #back, #lod, #renderer=webgl, #ask, #answer
+  // the code overlay (#code=, #diff=): written back with replaceState, so it never re-reads the rest of the hash
+  const [codeT, setCodeT] = useState<CodeTarget | null>(null);
+  const openCode = useCallback((t: CodeTarget | null) => {
+    setCodeT(t);
+    history.replaceState(null, "", `${location.pathname}${location.search}#${writeTarget(location.hash, t)}`);
+  }, []);
+
+  // the hash: #focus, #trace, #commit, #back, #lod, #renderer=webgl, #ask, #answer, #code, #diff
   const pendingFocus = useRef<string | null>(null);
   useEffect(() => {
     const read = () => {
@@ -196,6 +206,7 @@ function LiveMap() {
       if (f) pendingFocus.current = f;
       if (v.focus) pendingFocusView.current = true;
       if (v.trace) void traceFrom(v.trace);
+      setCodeT(readTarget(location.hash));
       // an answer from the /ask page: its evidence is lit here
       const an = p.get("answer");
       const hit = an ? findTurn(an) : null;
@@ -429,6 +440,25 @@ function LiveMap() {
   }, [s, structure, model, focusTick]);
 
   const clearSel = () => { setSelKey(null); setEdge(null); setGlLink(null); };
+  // the overlay's props stay the same across hovers, so the memoized overlay doesn't render with the map: its jump is
+  // one stable function (and its path, below, is looked up only when its file or the slice changes)
+  const jumpTo = useCallback((h: string) => {
+    setKnob(h);
+    const c = bySha.get(h);
+    setDay(c ? localDay(new Date(c.ms)) : "");
+  }, [bySha]);
+  // while the code overlay is open, picking a file (on the map, in the rail or in search) opens it there: a way to reach one
+  // file in a dense cluster without zooming in on it. Compared with the overlay's own file, not only the last
+  // selection: the first file picked after opening it from a link, or after selecting a service or closing Details,
+  // switches it too. A selection that didn't change (the overlay moved by a link or its own buttons) leaves it be.
+  const lastSel = useRef<string | null>(null);
+  useEffect(() => {
+    const id = sel?.level === "file" ? sel.id : null;
+    const prev = lastSel.current;
+    lastSel.current = id;
+    if (!id || id === prev || !codeT || codeT.node === id) return;
+    openCode(codeT.kind === "diff" ? { kind: "diff", node: id, dsha: codeT.dsha, dmode: codeT.dmode } : { kind: "code", node: id });
+  }, [sel, codeT, openCode]);
   // FE-22: these keys come from <Shortcuts>, so the keymap in Settings rules them
   useAction("back", () => {
     const inPanel = panel.current?.contains(document.activeElement);
@@ -512,6 +542,9 @@ function LiveMap() {
     if (i >= 0) return fileSlice!.nodes.name[i];
     return [...(structure?.services ?? []), ...(structure?.modules ?? [])].find((x) => x.id === id)?.name ?? id;
   }, [fileSlice, structure]);
+  // O(files) a lookup: once per overlay file or slice, not once per map render
+  const codeNode = codeT?.node;
+  const codePath = useMemo(() => (codeNode ? nameOf(codeNode) : ""), [codeNode, nameOf]);
 
   // ---------- the node menu ----------
   const openMenu = (target: MenuTarget, atPt: { x: number; y: number } | null, from: Element) => setMenu({ target, at: atPt, from });
@@ -670,7 +703,10 @@ function LiveMap() {
   ) : s && selSlice && selI !== null ? (
     <Details ref={panel} ws={ws} at={at} s={selSlice} i={selI} name={nameOf} dateOf={dateOf}
       onPick={(i) => select(i, selLevel)} onOpenId={(id) => selectId(id)} onTrace={(id) => void traceFrom(id)}
-      onJump={(h) => pickCommit(h)} onClose={() => { clearSel(); back$.current?.focus(); }} />
+      onJump={(h) => pickCommit(h)} onClose={() => { clearSel(); back$.current?.focus(); }}
+      onCode={(id) => openCode({ kind: "code", node: id })}
+      onDiff={(id, at2) => openCode({ kind: "diff", node: id, dsha: at2 })}
+      onView={(id, at2) => { pickCommit(at2); openCode({ kind: "code", node: id }); }} />
   ) : model ? (
     <WorkspacePanel ws={ws} name={current?.name ?? ""} at={at} t={t} model={model} dm={dm} busiest={busiest} services={model.nodes.filter((x) => x.kind === "service" && x.files > 0).length} onPick={(id) => selectId(id)} />
   ) : <p className="lm-none" aria-busy="true">Loading the workspace…</p>;
@@ -794,6 +830,9 @@ function LiveMap() {
               {!gl && show === "map" && model && !g.error && <Legend compare={!!cmp} recent={recentOn} weak={weak} weakCount={weakCount} onWeak={setWeak} dm={dm} />}
               {gl && glHover && glLevels && <GLCard h={glHover} levels={glLevels} />}
               {lost && show === "map" && <p className="lm-lost" role="status">The graphics context was lost, so the map shows as a table until it comes back.</p>}
+              {ws && codeT && (
+                <CodeOverlay ws={ws} target={codeT} path={codePath} at={at} sha={sha} onChange={openCode} onJump={jumpTo} />
+              )}
             </div>
             <Sidebar
               details={detailsPanel}
