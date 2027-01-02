@@ -55,6 +55,7 @@ tree-sitter-python = "=0.25.0"
 tree-sitter-php = "=0.25.2"
 tree-sitter-rust = "=0.24.2"
 tree-sitter-java = "=0.23.5"
+tree-sitter-c-sharp = "=0.25.1"
 # XS-18: .proto files are read with tree-sitter (no protoc, no prost): lighter than protox-parse.
 tree-sitter-proto = "=0.6.1"
 tree-sitter-yaml = "=0.7.2"

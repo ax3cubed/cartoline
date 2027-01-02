@@ -21,6 +21,8 @@
 //! - Java: see [`java`]. A class is `<root>/a/b/C.java` under the importer's own source root (from
 //!   its path and package) or a module's `src/main/java` or `src/test/java`; a `.*` import links to
 //!   the package folder, as Go does.
+//! - C#: see [`cs`]. A namespace maps to folders under the .csproj whose root namespace prefixes
+//!   it, as .NET lays projects out.
 
 use std::collections::BTreeMap;
 
@@ -56,6 +58,8 @@ struct Derived {
     rs_pkgs: Vec<(String, String)>,
     /// Source roots of the Maven and Gradle modules, sorted.
     java_roots: Vec<String>,
+    /// (root namespace, project folder, .csproj path), longest namespace first.
+    cs: Vec<(String, String, String)>,
 }
 
 /// The synthetic key of a manifest kind's language, if it has one.
@@ -70,6 +74,8 @@ pub fn lang_key(kind: &str) -> Option<&'static str> {
         Some("\0rs")
     } else if kind.starts_with("manifest-java") {
         Some("\0java")
+    } else if kind.starts_with("manifest-cs") {
+        Some("\0cs")
     } else {
         None
     }
@@ -199,9 +205,17 @@ impl LangIndex {
                             d.java_roots.extend(join(at, r));
                         }
                     }
+                    "manifest-cs/csproj" => {
+                        let stem = path.rsplit('/').next().unwrap_or(path);
+                        let ns = get("root_namespace")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(stem.trim_end_matches(".csproj"));
+                        d.cs.push((ns.to_owned(), at.to_owned(), path.clone()));
+                    }
                     _ => {}
                 }
             }
+            d.cs.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.cmp(b)));
             d.java_roots.sort();
             d.java_roots.dedup();
             d.rs_pkgs
@@ -230,6 +244,8 @@ impl LangIndex {
             rs(d, st, from, spec)
         } else if kind.starts_with("java-imports") {
             java(d, st, from, spec)
+        } else if kind.starts_with("cs-imports") {
+            cs(d, st, from, spec)
         } else {
             php(d, st, from, spec)
         }
@@ -647,6 +663,57 @@ fn java(d: &Derived, st: &mut FsState, from: &str, spec: &str) -> Outcome {
         });
     if known {
         Outcome::Unresolved
+    } else {
+        Outcome::External
+    }
+}
+
+/// C#: the projects whose root namespace is the spec or prefixes it, longest first. Under each,
+/// the rest of the name is a file (`A/B/C.cs`, for an alias or a `using static` of a type) or a
+/// folder (`A/B/`, for a namespace). A name in a project that no file or folder mirrors links to
+/// the .csproj, as a package link. Not found: `System` is built in; anything else is external.
+fn cs(d: &Derived, st: &mut FsState, from: &str, spec: &str) -> Outcome {
+    st.note("\0cs");
+    let name = spec.strip_prefix("static:").unwrap_or(spec);
+    if name.split('.').any(str::is_empty) {
+        return Outcome::Unresolved;
+    }
+    let hits: Vec<(&str, &str, &str)> =
+        d.cs.iter()
+            .filter_map(|(ns, at, proj)| {
+                let rest = if name == ns {
+                    ""
+                } else {
+                    name.strip_prefix(ns.as_str())?.strip_prefix('.')?
+                };
+                Some((rest, at.as_str(), proj.as_str()))
+            })
+            .collect();
+    for (rest, at, _) in &hits {
+        let rel = rest.replace('.', "/");
+        if !rel.is_empty() {
+            if let Some(f) = join(at, &format!("{rel}.cs"))
+                && file(st, &f)
+            {
+                return if f == from {
+                    Outcome::Builtin
+                } else {
+                    link(from, f)
+                };
+            }
+            if let Some(folder) = join(at, &rel) {
+                st.note(&folder);
+                if st.is_dir(&folder) {
+                    return link(from, format!("{folder}/"));
+                }
+            }
+        }
+    }
+    if let Some((_, _, proj)) = hits.first() {
+        return Outcome::Link((LinkKind::Package, from.to_owned(), (*proj).to_owned()));
+    }
+    if name == "System" || name.starts_with("System.") {
+        Outcome::Builtin
     } else {
         Outcome::External
     }
