@@ -23,7 +23,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use cartoline_api::types::Selection;
+use cartoline_api::types::{CliState, Selection};
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
 use hyper::client::conn::http1;
@@ -41,6 +41,7 @@ use tokio_rustls::TlsConnector;
 
 use self::sse::Sse;
 use self::wire::Protocol;
+use super::cli::proc::EnvPolicy;
 use super::client::{ModelClient, ModelError, ModelEvent, ModelRequest, ModelStream};
 use super::keys::{KeyStore, RedactingClient, Redactor};
 use super::policy::{
@@ -466,6 +467,8 @@ fn protocol(kind: Kind) -> Option<Protocol> {
         Kind::Openai => Some(Protocol::OpenAi { native: true }),
         Kind::Ollama | Kind::OpenaiCompatible => Some(Protocol::OpenAi { native: false }),
         Kind::Google => Some(Protocol::Google),
+        // Installed agents are run by `ai::cli`, not spoken to over HTTP.
+        Kind::ClaudeCli | Kind::CodexCli => None,
         #[cfg(test)]
         Kind::Fake => None,
     }
@@ -474,31 +477,51 @@ fn protocol(kind: Kind) -> Option<Protocol> {
 /// The model the saved selection names, built on the real client: the provider from the registry
 /// (or the locked `env` one), its key from `keys` (none needed for `auth = "none"`), and the
 /// protocol from the provider's `kind`. `None` when there is nothing usable: no such provider, a
-/// key that isn't saved, or a `kind` with no client (the test-only fake).
+/// key that isn't saved, an installed agent that isn't ready, or a `kind` with no client (the
+/// test-only fake). An installed agent (`auth = "cli"`) runs on `ai::cli` instead of HTTP.
 pub fn selected_model(data: &Path, keys: &KeyStore) -> Option<Model> {
+    selected_model_in(data, keys, &EnvPolicy::process)
+}
+
+/// [`selected_model`] with the environment an installed agent would get built by `env` from the
+/// names to hold back, so tests can give it a `PATH` of their own.
+pub(crate) fn selected_model_in(
+    data: &Path,
+    keys: &KeyStore,
+    env: &dyn Fn(&[String]) -> EnvPolicy,
+) -> Option<Model> {
     let sel: Selection = super::routes::read_selection(data);
-    let p: Provider = super::routes::providers(data, keys)
-        .ok()?
-        .into_iter()
-        .find(|p| p.id == sel.provider)?;
-    let protocol = protocol(p.kind)?;
-    let key = match p.auth {
-        Auth::None => None,
-        Auth::ApiKey => Some(keys.resolve(&p, &super::routes::origin(&p))?.0),
-    };
-    let http = HttpClient::new(
-        protocol,
-        &p.base_url,
-        p.allow_http,
-        key,
-        data,
-        keys.redactor.clone(),
-    );
-    Some(Model {
-        client: Arc::new(RedactingClient {
+    let all = super::routes::providers(data, keys).ok()?;
+    let p: Provider = all.iter().find(|p| p.id == sel.provider)?.clone();
+    let client: Arc<dyn ModelClient> = if p.auth == Auth::Cli {
+        // Every variable providers.toml names as a key is kept from the agent too.
+        let cli = super::cli::client(p.kind, env(&deny_list(&all)), data, keys.redactor.clone())?;
+        Arc::new(RedactingClient {
+            inner: cli,
+            redactor: keys.redactor.clone(),
+        })
+    } else {
+        let protocol = protocol(p.kind)?;
+        let key = match p.auth {
+            Auth::ApiKey => Some(keys.resolve(&p, &super::routes::origin(&p))?.0),
+            Auth::None | Auth::Cli => None,
+        };
+        let http = HttpClient::new(
+            protocol,
+            &p.base_url,
+            p.allow_http,
+            key,
+            data,
+            keys.redactor.clone(),
+        );
+        Arc::new(RedactingClient {
             inner: http,
             redactor: keys.redactor.clone(),
-        }),
+        })
+    };
+    Some(Model {
+        client,
+        cli: p.is_cli(),
         name: sel.model,
         tier: usize::from(sel.tier),
         input_ceiling: DEFAULT_INPUT_CEILING,
@@ -509,6 +532,40 @@ pub fn selected_model(data: &Path, keys: &KeyStore) -> Option<Model> {
         local: super::routes::is_local(&p),
         base_url: p.base_url,
         allow_http: p.allow_http,
+    })
+}
+
+/// Every `key_env` the registry names: never passed to an installed agent.
+fn deny_list(all: &[Provider]) -> Vec<String> {
+    all.iter().filter_map(|p| p.key_env.clone()).collect()
+}
+
+/// Why the selected installed agent can't run, when the selection is one and it isn't ready:
+/// the text for the run's notice, so Ask doesn't fall back to the map's answer unexplained.
+/// Reads the detection cache, as [`selected_model`] just did.
+pub(crate) fn unready_agent(
+    data: &Path,
+    keys: &KeyStore,
+    env: &dyn Fn(&[String]) -> EnvPolicy,
+) -> Option<String> {
+    let sel: Selection = super::routes::read_selection(data);
+    let all = super::routes::providers(data, keys).ok()?;
+    let p = all.iter().find(|p| p.id == sel.provider)?;
+    let flavor = super::cli::Flavor::of(p.kind)?;
+    let d = super::cli::detect::detect(flavor, &env(&deny_list(&all)));
+    if d.ready() {
+        return None;
+    }
+    let what = match d.status.state {
+        CliState::NotInstalled => "isn't installed",
+        CliState::NotLoggedIn => "isn't signed in",
+        _ => "can't be used",
+    };
+    let hint = d.status.hint.unwrap_or_default().replace('`', "");
+    Some(if hint.is_empty() {
+        format!("the installed {} {what}", flavor.bin())
+    } else {
+        format!("the installed {} {what}: {hint}", flavor.bin())
     })
 }
 

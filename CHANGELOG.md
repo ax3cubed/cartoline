@@ -13,6 +13,16 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   modules; a wildcard links to the package folder.
 - C# `using` directives (global, static and aliases), resolved through each .csproj's root
   namespace: a namespace links to the folder that mirrors it, a type to its file.
+- Ask on an installed agent: two built-in providers, `claude-cli` and `codex-cli`, run your own
+  `claude` or `codex` command, signed in with your plan, as the model, so no API key is needed.
+  Cartoline finds them on PATH and shows their version, "not installed", "not signed in" or
+  "update needed" in Settings, `cartoline ai providers` and `cartoline doctor`, without reading
+  their credential files. The agent gets no tools or MCP servers of its own, an empty private
+  folder and an environment without API keys; it asks for Cartoline's read-only tools in text, and
+  its answer goes through the citation checker. An agent that reports a tool of its own is
+  stopped. Stop, a timeout or oversized output kills its whole process group. `local_only`
+  refuses these providers, and summaries never use them. The run's `done` stats carry
+  `spawn_ms` and `first_token_ms` for each round.
 
 ## [0.4.0] - 2026-12-26
 

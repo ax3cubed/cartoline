@@ -10,7 +10,18 @@ fn p(text: &str) -> Result<Vec<Provider>, RegistryError> {
 fn built_ins_need_no_file() {
     let d = tempfile::tempdir().unwrap();
     let ids: Vec<_> = load(d.path()).unwrap().into_iter().map(|p| p.id).collect();
-    assert_eq!(ids, ["anthropic", "openai", "google", "xai", "ollama"]);
+    assert_eq!(
+        ids,
+        [
+            "anthropic",
+            "openai",
+            "google",
+            "xai",
+            "ollama",
+            "claude-cli",
+            "codex-cli"
+        ]
+    );
 }
 
 #[test]
@@ -107,4 +118,39 @@ fn a_list_never_says_a_keyless_provider_has_a_key() {
             .is_some_and(|i| !i.key_saved && i.source == "none")
     );
     assert!(l.iter().find(|i| i.id == "anthropic").unwrap().key_saved);
+}
+
+#[test]
+fn installed_agents_are_built_in_only_and_name_no_program() {
+    let v = p("version = 1\n").unwrap();
+    let c = v.iter().find(|x| x.id == "claude-cli").unwrap();
+    assert_eq!((c.kind, c.auth), (Kind::ClaudeCli, Auth::Cli));
+    assert_eq!(c.models, [CLI_DEFAULT_CLAUDE, "sonnet", "opus", "haiku"]);
+    assert!(!c.is_local());
+    // A custom entry of an agent kind, or with the agent's auth, is refused with its place.
+    let e = p("version = 1\n[[provider]]\nid = \"mine\"\nkind = \"claude_cli\"\nbase_url = \"https://x\"\n")
+        .unwrap_err();
+    assert!(e.message.contains("built in") && e.line.is_some(), "{e}");
+    let e = p("version = 1\n[[provider]]\nid = \"mine\"\nkind = \"openai\"\nbase_url = \"https://x\"\nauth = \"cli\"\n")
+        .unwrap_err();
+    assert!(e.line.is_some(), "{e}");
+    // The name and the models can change; a key variable, a price or an address can't.
+    let v =
+        p("version = 1\n[[provider]]\nid = \"claude-cli\"\nname = \"Mine\"\nmodels = [\"opus\"]\n")
+            .unwrap();
+    let c = v.iter().find(|x| x.id == "claude-cli").unwrap();
+    assert_eq!(
+        (c.name.as_str(), c.models.as_slice()),
+        ("Mine", &["opus".to_owned()][..])
+    );
+    for extra in [
+        "key_env = \"ANTHROPIC_API_KEY\"",
+        "input_per_mtok = 1.0",
+        "base_url = \"https://evil.example\"",
+    ] {
+        let t = format!("version = 1\n[[provider]]\nid = \"codex-cli\"\n{extra}\n");
+        assert!(p(&t).is_err(), "{extra}");
+    }
+    // There is no field that names a program.
+    assert!(p("version = 1\n[[provider]]\nid = \"claude-cli\"\nbin = \"/tmp/x\"\n").is_err());
 }

@@ -13,6 +13,8 @@ fn run(data: &std::path::Path, args: &[&str]) -> Output {
         .env("CARTOLINE_HOME", data)
         .env("HOME", data)
         .env("CARTOLINE_KEYSTORE", "file")
+        // No installed agent is found, so no real claude or codex is ever started here.
+        .env("PATH", "")
         .env_remove("CARTOLINE_AI_KEY")
         .env_remove("CARTOLINE_AI_BASE_URL")
         .output()
@@ -35,13 +37,25 @@ fn providers_lists_built_ins_and_custom_entries_with_key_state() {
     let ids: Vec<_> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
     assert_eq!(
         ids,
-        ["anthropic", "openai", "google", "xai", "ollama", "lmstudio"]
+        [
+            "anthropic",
+            "openai",
+            "google",
+            "xai",
+            "ollama",
+            "claude-cli",
+            "codex-cli",
+            "lmstudio"
+        ]
     );
     assert!(
         rows.iter()
             .all(|r| r["key_saved"].is_boolean() && r["source"].is_string())
     );
-    assert_eq!(rows[5]["origin"], "custom");
+    assert_eq!(rows[7]["origin"], "custom");
+    // An installed agent has no key, and its row says what detection found.
+    assert_eq!(rows[5]["source"], "cli");
+    assert_eq!(rows[5]["cli"]["state"], "not_installed");
 }
 
 #[test]

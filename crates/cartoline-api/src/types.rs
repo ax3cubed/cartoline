@@ -2169,6 +2169,8 @@ pub struct Usage {
     pub local: bool,
 }
 
+/// `claude_cli` and `codex_cli` are the user's installed `claude` and `codex` commands, run as
+/// text-only models.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
@@ -2177,8 +2179,12 @@ pub enum ProviderKind {
     Gemini,
     Ollama,
     OpenaiCompatible,
+    ClaudeCli,
+    CodexCli,
 }
 
+/// Where a key comes from; `cli` means no key: an installed agent uses the sign-in the user made
+/// in a terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum KeySource {
@@ -2186,6 +2192,28 @@ pub enum KeySource {
     Keychain,
     File,
     None,
+    Cli,
+}
+
+/// An installed agent's state. `needs_update`: installed, but a flag or feature Cartoline relies on
+/// to keep it tool-less is missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CliState {
+    Ready,
+    NotInstalled,
+    NotLoggedIn,
+    NeedsUpdate,
+}
+
+/// What Cartoline found for an installed agent. Never a path, an email or an organisation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CliStatus {
+    pub state: CliState,
+    /// What `--version` printed, cut to the version itself.
+    pub version: Option<String>,
+    /// What to do next, in words: a command to run in a terminal, or why an update is needed.
+    pub hint: Option<String>,
 }
 
 /// A key is write-only: the browser learns `key_saved` and nothing else (G4).
@@ -2202,6 +2230,9 @@ pub struct Provider {
     pub local: bool,
     /// The key comes from the environment, so the app can't change it.
     pub locked: bool,
+    /// Set for an installed agent (`claude_cli`, `codex_cli`) only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli: Option<CliStatus>,
 }
 
 /// The only request bodies with a `base_url`.

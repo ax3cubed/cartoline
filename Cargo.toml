@@ -85,7 +85,7 @@ toml_edit = "0.25.22"
 # The local server (SRV-05): axum on tokio, HTTP/1.1 only. getrandom reads the session token
 # from the OS.
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal", "time", "sync", "io-util"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal", "time", "sync", "io-util", "process"] }
 getrandom = "0.4.3"
 # SRV-06: the app's static export is brotli-compressed at build time and decompressed once at run time.
 brotli = { version = "9.1.3", default-features = false, features = ["std"] }
@@ -105,6 +105,10 @@ http-body-util = "0.1.5"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 rustls-platform-verifier = "0.7.1"
+# Ask on an installed agent (claude, codex): the agent runs in its own process group, and Stop,
+# a timeout or a dropped stream kills the whole group. rustix is already in the tree through gix
+# and gives a safe `kill(-pgid, sig)`, so the workspace keeps `unsafe_code = "forbid"`.
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
 
 # XS-17: SQL in migrations and in string literals. Apache-2.0, pure Rust. No default features: the
 # stack-growing recursion guard (stacker) stays out, and the parser's own recursion limit is set at

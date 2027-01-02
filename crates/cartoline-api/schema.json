@@ -499,6 +499,42 @@
       ],
       "type": "object"
     },
+    "CliState": {
+      "description": "An installed agent's state. `needs_update`: installed, but a flag or feature Cartoline relies on\nto keep it tool-less is missing.",
+      "enum": [
+        "ready",
+        "not_installed",
+        "not_logged_in",
+        "needs_update"
+      ],
+      "type": "string"
+    },
+    "CliStatus": {
+      "description": "What Cartoline found for an installed agent. Never a path, an email or an organisation.",
+      "properties": {
+        "hint": {
+          "description": "What to do next, in words: a command to run in a terminal, or why an update is needed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/definitions/CliState"
+        },
+        "version": {
+          "description": "What `--version` printed, cut to the version itself.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
     "Commit": {
       "properties": {
         "author": {
@@ -3111,11 +3147,13 @@
       "type": "object"
     },
     "KeySource": {
+      "description": "Where a key comes from; `cli` means no key: an installed agent uses the sign-in the user made\nin a terminal.",
       "enum": [
         "env",
         "keychain",
         "file",
-        "none"
+        "none",
+        "cli"
       ],
       "type": "string"
     },
@@ -4414,6 +4452,17 @@
             "null"
           ]
         },
+        "cli": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CliStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set for an installed agent (`claude_cli`, `codex_cli`) only."
+        },
         "id": {
           "type": "string"
         },
@@ -4461,12 +4510,15 @@
       "type": "object"
     },
     "ProviderKind": {
+      "description": "`claude_cli` and `codex_cli` are the user's installed `claude` and `codex` commands, run as\ntext-only models.",
       "enum": [
         "openai",
         "anthropic",
         "gemini",
         "ollama",
-        "openai_compatible"
+        "openai_compatible",
+        "claude_cli",
+        "codex_cli"
       ],
       "type": "string"
     },

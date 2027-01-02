@@ -81,6 +81,14 @@ pub enum ModelEvent {
         cached: u32,
         cache_write: u32,
     },
+    /// An installed agent's process started this many ms after the round began (`ai::cli`).
+    Spawned {
+        ms: u32,
+    },
+    /// The first answer text arrived this many ms after the round began.
+    FirstToken {
+        ms: u32,
+    },
     Done,
 }
 

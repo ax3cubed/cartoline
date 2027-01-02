@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import { Terminal } from "lucide-react";
 import { ClaudeIcon, GeminiIcon, GrokIcon, OpenAIIcon } from "@/components/ui/model-picker";
 import { DEFAULT_AI, PROVIDER_HOSTS, PROVIDER_NAMES, loadAi, saveAi, type AiSettings } from "@/lib/ai";
+import { agentChip, canChoose, hintParts } from "@/lib/api/agent";
 import { loadPrivacy, loadProviders, loadSelection, savePrivacy, type PrivacyStatus, migrateOnce, removeKey, saveKey, saveSelection } from "@/lib/api/ai";
 import type { MigrationResult } from "@/lib/api/aiMigrate";
 import { RequestError } from "@/lib/api/client";
@@ -93,6 +95,11 @@ export default function Models() {
   };
 
   const host = privacy?.host?.replace(/^https?:\/\//, "").replace(/:443$/, "");
+  const services = providers.filter((p) => !p.agent);
+  const agents = providers.filter((p) => p.agent);
+  const choose = (p: Provider) => ai.provider !== p.id && (
+    <button type="button" className="set-btn is-sm" disabled={!canChoose(p, localOnly)} aria-label={`Choose for Ask: ${PROVIDER_NAMES[p.id] ?? p.name}`} onClick={() => use(p)}>Choose for Ask</button>
+  );
   return (
     <SettingsPage title="Models" saves="app" saved={saved}
       intro={<>Choose the AI service that words Ask&apos;s answers. With no key saved, answers come from the map alone and nothing leaves this machine.</>}>
@@ -120,7 +127,7 @@ export default function Models() {
           )}
           {error && <p className="set-note set-md-bad" role="alert">{error}</p>}
           <ul className="set-md-provs">
-            {providers.map((p) => {
+            {services.map((p) => {
               const M = MARK[p.id];
               return (
                 <li key={p.id}>
@@ -130,15 +137,46 @@ export default function Models() {
                     {p.locked ? <Chip tone="warn">Locked by environment</Chip> : p.keySaved ? <Chip tone="ok" dot>Key saved</Chip> : <Chip tone="off">{p.local ? "No key needed" : "No key"}</Chip>}
                     {ai.provider === p.id && <Chip tone="acc">Chosen for Ask</Chip>}
                   </span>
-                  <span className="set-actions">
-                    {ai.provider !== p.id && <button type="button" className="set-btn is-sm" disabled={localOnly && !p.local} aria-label={`Choose for Ask: ${PROVIDER_NAMES[p.id] ?? p.name}`} onClick={() => use(p)}>Choose for Ask</button>}
-                  </span>
+                  <span className="set-actions">{choose(p)}</span>
                   {live && !p.local && <div className="set-md-key"><KeyForm p={p} onChange={refresh} /></div>}
                 </li>
               );
             })}
           </ul>
         </section>
+        {agents.length > 0 && (
+          <section className="set-sec" aria-labelledby="set-md-a">
+            <h2 id="set-md-a">Installed agents</h2>
+            <p className="set-note">
+              Ask can run the claude or codex command you already use, signed in with your own plan, instead of an API key.
+              Cartoline gives it no tools of its own and checks every sentence it writes. Its organisation policy applies,
+              and Cartoline can&apos;t control where it connects, so keeping Ask on this machine turns it off.
+            </p>
+            {agents.some((p) => p.agent?.state !== "ready") && (
+              <p className="set-note">
+                Signed in or installed one just now?{" "}
+                <button type="button" className="set-btn is-sm" onClick={refresh}>Check again</button>
+              </p>
+            )}
+            <ul className="set-md-provs">
+              {agents.map((p) => {
+                const c = agentChip(p.agent!);
+                return (
+                  <li key={p.id}>
+                    <span className="set-md-ic" aria-hidden><Terminal className="set-md-mark" /></span>
+                    <span><b>{p.name}</b><small>Uses your plan</small></span>
+                    <span className="set-md-chips">
+                      <Chip tone={c.tone} dot={c.tone === "ok"}>{c.label}</Chip>
+                      {ai.provider === p.id && <Chip tone="acc">Chosen for Ask</Chip>}
+                    </span>
+                    <span className="set-actions">{choose(p)}</span>
+                    {c.note && <p className="set-note set-md-key">{hintParts(c.note).map((b, i) => b.code ? <code key={i} className="set-code">{b.text}</code> : b.text)}</p>}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
       </div>
     </SettingsPage>
   );

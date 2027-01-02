@@ -194,6 +194,7 @@ fn model(c: &Arc<Counting>, name: &str, local: bool) -> Model {
             "https://api.example.com".into()
         },
         allow_http: false,
+        cli: false,
     }
 }
 

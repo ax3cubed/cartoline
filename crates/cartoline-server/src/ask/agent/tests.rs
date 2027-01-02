@@ -60,6 +60,7 @@ fn start_asking(
         local: false,
         base_url: "http://127.0.0.1:11434".into(),
         allow_http: false,
+        cli: false,
     }));
     let req = RunRequest {
         question: question.into(),
@@ -415,6 +416,7 @@ fn local_only_stops_a_remote_provider_before_any_connection() {
             local: false,
             base_url: url.into(),
             allow_http: false,
+            cli: false,
         }));
         let req = RunRequest {
             question: Q.into(),
@@ -475,6 +477,7 @@ fn an_unacknowledged_remote_host_falls_back_and_an_acknowledged_one_runs() {
             local: false,
             base_url: url.into(),
             allow_http: false,
+            cli: false,
         }));
         let req = RunRequest {
             question: Q.into(),

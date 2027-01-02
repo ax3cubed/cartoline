@@ -229,12 +229,23 @@ fn execute(app: &App, run: &Run, ws: &str, req: &RunRequest, thread: String) {
     let started = Instant::now();
     let turn_id = format!("{}-t1", run.id);
     // AI-20: the policy judges the provider's address by name, before anything resolves or connects.
-    let mut blocked = None;
+    let mut blocked: Option<String> = None;
     let model = app.model().filter(|m| {
         let pol = crate::ai::routes::outbound_policy(&app.data_dir, None);
-        blocked = pol.check_url(&m.base_url, m.allow_http).err();
+        blocked = pol
+            .check_url(&m.base_url, m.allow_http)
+            .err()
+            .map(|e| e.to_string());
         blocked.is_none()
     });
+    if model.is_none() && blocked.is_none() && !app.ask.is_fixed() {
+        // A chosen installed agent that isn't ready (signed out, removed): say so.
+        blocked = crate::ai::provider::unready_agent(
+            &app.data_dir,
+            &app.keys,
+            &crate::ai::cli::proc::EnvPolicy::process,
+        );
+    }
     let model = model.map(|mut m| {
         m.ultra = req.ultra;
         m.factor = budget::factor(&app.data_dir, ws, &m.name);
@@ -468,6 +479,19 @@ fn execute(app: &App, run: &Run, ws: &str, req: &RunRequest, thread: String) {
         };
         let rep = agent::run(run, m, &mut ask, &check, question, &date);
         extra = json!({"model": m.name, "rounds": rep.rounds, "usage": rep.usage});
+        // An installed agent's start-up cost, measured per round: the first round's numbers and
+        // every round's, so a warm session can be judged on real runs.
+        if let Some(first) = rep.timing.first() {
+            tracing::info!(
+                spawn_ms = first.spawn_ms,
+                first_token_ms = first.first_token_ms,
+                rounds = rep.timing.len(),
+                "installed agent timing"
+            );
+            extra["spawn_ms"] = json!(first.spawn_ms);
+            extra["first_token_ms"] = json!(first.first_token_ms);
+            extra["timing"] = json!(rep.timing);
+        }
         left_out += rep.dropped;
         if let Some(c) = &rep.context {
             context_left_out = c.left_out;

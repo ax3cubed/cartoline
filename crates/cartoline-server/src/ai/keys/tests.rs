@@ -120,6 +120,19 @@ fn a_key_can_not_be_empty_or_span_lines() {
     }
 }
 
+#[test]
+fn an_installed_agent_takes_no_key_and_resolves_none() {
+    let d = tempfile::tempdir().unwrap();
+    // Even with the vendor variable set, nothing is read for it.
+    let ks = store(&[("ANTHROPIC_API_KEY", "sk-ant-x")], d.path());
+    let p = provider("claude-cli");
+    assert_eq!(
+        ks.set(&p, "https://api.anthropic.com:443", "k"),
+        Err(KeyError::NoKey)
+    );
+    assert!(ks.resolve(&p, "https://api.anthropic.com:443").is_none());
+}
+
 #[cfg(unix)]
 #[test]
 fn the_fallback_file_is_0600_and_refused_when_wider() {

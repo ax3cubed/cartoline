@@ -517,6 +517,13 @@ pub fn refusal(data: &Path, model: Option<&Model>) -> Option<Problem> {
             "choose a model in Settings; a local one such as Ollama is the cheapest",
         ));
     };
+    if m.cli {
+        return Some(problem(
+            "summaries don't run on an installed agent",
+            "a background job would spend your claude or codex plan without you asking",
+            "choose a local model, or a service with an API key, for summaries",
+        ));
+    }
     let policy = crate::ai::routes::outbound_policy(data, None);
     if policy.local_only && !m.local {
         return Some(problem(

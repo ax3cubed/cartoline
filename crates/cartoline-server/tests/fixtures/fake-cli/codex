@@ -1,0 +1,65 @@
+#!/bin/sh
+# A stand-in for `codex` in Cartoline's tests: it never calls a model. See the `claude` beside it.
+d=$(cd "$(dirname "$0")" && pwd)
+mode=$(cat "$d/mode" 2>/dev/null || echo ok)
+echo "$1" >> "$d/calls"
+
+case "$1" in
+  --version) echo "codex-cli 0.180.0"; exit 0 ;;
+  login)
+    if [ "$mode" = logged_out ]; then echo "Not logged in"; exit 1; fi
+    echo "Logged in using ChatGPT"; exit 0 ;;
+  features)
+    for f in shell_tool unified_exec apps plugins hooks browser_use browser_use_external \
+      in_app_browser computer_use image_generation view_image memories; do
+      echo "$f    stable    true"
+    done
+    if [ "$mode" != old ]; then echo "code_mode_host    stable    true"; fi
+    exit 0 ;;
+  exec)
+    if [ "$2" = "--help" ]; then
+      echo "--json --ephemeral --skip-git-repo-check --ignore-user-config --ignore-rules"
+      echo "--sandbox [possible values: read-only] --web-search --no-subagents --no-read-memories"
+      echo "--color --cd --disable --model --effort"
+      exit 0
+    fi ;;
+esac
+
+n=$(( $(cat "$d/runs" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$d/runs"
+printf '%s\0' "$@" > "$d/argv.$n"
+env > "$d/env.$n"
+here=$(command pwd); echo "$here" > "$d/cwd.$n"
+echo $$ > "$d/leader.pid"
+cat > "$d/stdin.$n"
+
+echo '{"type":"thread.started","thread_id":"t-1"}'
+echo '{"type":"turn.started"}'
+case "$mode" in
+  exec_item)
+    echo '{"type":"item.started","item":{"id":"item_0","type":"command_execution","command":"ls","status":"in_progress"}}'
+    sleep 600 ;;
+  failed) echo '{"type":"turn.failed","error":{"message":"the model is overloaded"}}' ;;
+  slow)
+    # Reasons in silence for longer than the idle wait, then answers.
+    sleep 2
+    echo '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"bus.ts imports schema.ts [e1][e2][e13]."}}'
+    echo '{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":40,"output_tokens":15}}' ;;
+  todo)
+    echo '{"type":"item.started","item":{"id":"item_0","type":"todo_list","items":[{"text":"look","completed":false}]}}'
+    echo '{"type":"item.completed","item":{"id":"item_0","type":"todo_list","items":[{"text":"look","completed":true}]}}'
+    echo '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"bus.ts imports schema.ts [e1][e2][e13]."}}'
+    echo '{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":40,"output_tokens":15}}' ;;
+  updates)
+    echo '{"type":"item.started","item":{"id":"item_1","type":"agent_message","text":""}}'
+    echo '{"type":"item.updated","item":{"id":"item_1","type":"agent_message","text":"bus.ts "}}'
+    sleep 0.05
+    echo '{"type":"item.updated","item":{"id":"item_1","type":"agent_message","text":"bus.ts imports "}}'
+    sleep 0.05
+    echo '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"bus.ts imports schema.ts."}}'
+    echo '{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Second."}}'
+    echo '{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":40,"output_tokens":15}}' ;;
+  *)
+    echo '{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"thinking"}}'
+    echo '{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"bus.ts imports schema.ts [e1][e2][e13]."}}'
+    echo '{"type":"turn.completed","usage":{"input_tokens":120,"cached_input_tokens":40,"output_tokens":15}}' ;;
+esac

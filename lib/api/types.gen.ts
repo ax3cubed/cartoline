@@ -288,15 +288,30 @@ export type Theme = "system" | "light" | "dark";
  */
 export type AskPlacement = "panel" | "page";
 /**
+ * An installed agent's state. `needs_update`: installed, but a flag or feature Cartoline relies on
+ * to keep it tool-less is missing.
+ *
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "CliState".
+ */
+export type CliState = "ready" | "not_installed" | "not_logged_in" | "needs_update";
+/**
+ * Where a key comes from; `cli` means no key: an installed agent uses the sign-in the user made
+ * in a terminal.
+ *
  * This interface was referenced by `CartolineApi`'s JSON-Schema
  * via the `definition` "KeySource".
  */
-export type KeySource = "env" | "keychain" | "file" | "none";
+export type KeySource = "env" | "keychain" | "file" | "none" | "cli";
 /**
+ * `claude_cli` and `codex_cli` are the user's installed `claude` and `codex` commands, run as
+ * text-only models.
+ *
  * This interface was referenced by `CartolineApi`'s JSON-Schema
  * via the `definition` "ProviderKind".
  */
-export type ProviderKind = "openai" | "anthropic" | "gemini" | "ollama" | "openai_compatible";
+export type ProviderKind =
+  "openai" | "anthropic" | "gemini" | "ollama" | "openai_compatible" | "claude_cli" | "codex_cli";
 /**
  * `POST …/ask/runs`: the run's own stream.
  *
@@ -2349,6 +2364,10 @@ export interface PrivacyStatus {
  */
 export interface Provider {
   base_url?: string | null;
+  /**
+   * Set for an installed agent (`claude_cli`, `codex_cli`) only.
+   */
+  cli?: CliStatus | null;
   id: string;
   key_saved: boolean;
   /**
@@ -2363,6 +2382,23 @@ export interface Provider {
   locked: boolean;
   models: string[];
   name: string;
+}
+/**
+ * What Cartoline found for an installed agent. Never a path, an email or an organisation.
+ *
+ * This interface was referenced by `CartolineApi`'s JSON-Schema
+ * via the `definition` "CliStatus".
+ */
+export interface CliStatus {
+  /**
+   * What to do next, in words: a command to run in a terminal, or why an update is needed.
+   */
+  hint?: string | null;
+  state: CliState;
+  /**
+   * What `--version` printed, cut to the version itself.
+   */
+  version?: string | null;
 }
 /**
  * This interface was referenced by `CartolineApi`'s JSON-Schema

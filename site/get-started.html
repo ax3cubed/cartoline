@@ -25,6 +25,7 @@
     <a href="#current">Keep it current</a>
     <a href="#correct">Correct a link</a>
     <a href="#editor">Connect your editor</a>
+    <a href="#ask">Choose a model for Ask</a>
     <a href="#trouble">When it won't open</a>
   </nav>
 </header>
@@ -123,6 +124,15 @@ sync       Brings the index up to date with the repos in the registry. Returns t
 correct    Adds a correction to cartoline.overrides.yaml and returns the diff; dry_run returns only the diff. Needs a reason. Writes only that file.</code></pre>
 <pre><code>cartoline tool status '{}'</code></pre>
   <p>The server speaks over stdio by default. It listens on a port only if you pass <code>--http</code>, and then only on <code>127.0.0.1</code>, with a bearer token you print with <code>cartoline mcp token</code>. The <a href="mcp.html">MCP tool reference</a> lists every tool with its arguments.</p>
+</section>
+
+<section id="ask">
+  <h2>Choose a model for Ask</h2>
+  <p>Ask answers from the map alone until you choose a model in Settings, under Models. You can save an API key for a hosted service, which Cartoline keeps in your system keychain, or point Ask at a local server such as Ollama.</p>
+  <p>If you already use Claude Code or the Codex CLI, Ask can run that installed <code>claude</code> or <code>codex</code> command instead, signed in with your own plan, so no API key is needed. Sign in to it in a terminal first (<code>claude auth login</code> or <code>codex login</code>); Cartoline never reads its credentials or passes an API key to it. The agent gets no tools of its own, runs in an empty folder, and asks for Cartoline's read-only map tools in text; every sentence it writes goes through the same citation check as any other model. Its organisation policy still applies, and Cartoline can't control where it connects, so the "Keep Ask on this machine" switch turns it off. Background summaries never use it.</p>
+  <p>Each reply is held to the same output limit as any other model. Claude streams its answer as it writes. Codex sends it in whole messages after it has finished reasoning, so its answer can arrive all at once after a pause. If you sign in while Settings is open, choose Check again under Installed agents.</p>
+  <p>To see whether Cartoline found them, and whether they are signed in:</p>
+<pre><code>cartoline ai providers</code></pre>
 </section>
 
 <section id="trouble">

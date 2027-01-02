@@ -1,0 +1,93 @@
+#!/bin/sh
+# A stand-in for `claude` in Cartoline's tests: it never calls a model. It reads what to do from
+# the file `mode` beside it (Cartoline gives an agent a scrubbed environment, so a variable
+# wouldn't reach it) and records each run's argv, environment, folder and stdin beside it.
+d=$(cd "$(dirname "$0")" && pwd)
+mode=$(cat "$d/mode" 2>/dev/null || echo ok)
+echo "$1" >> "$d/calls"
+
+init() { printf '%s\n' '{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"model":"fake"}'; }
+delta() { printf '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"%s"}}}\n' "$1"; }
+result() { printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"","total_cost_usd":1.5,"usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":5}}'; }
+
+case "$1" in
+  --version) echo "2.1.358 (Claude Code)"; exit 0 ;;
+  --help)
+    if [ "$mode" = old ]; then echo "--print --output-format --tools"; exit 0; fi
+    echo "--print --output-format --include-partial-messages --verbose --no-session-persistence"
+    echo "--safe-mode --restricted --tools --strict-mcp-config --disable-slash-commands --no-chrome"
+    echo "--permission-mode (choices: dontAsk) --permission-prompts --disallowedTools --system-prompt"
+    echo "--model --effort"
+    exit 0 ;;
+  auth)
+    if [ "$mode" = logged_out ]; then echo '{"loggedIn":false,"email":"x@y.example"}'; exit 1; fi
+    echo '{"loggedIn":true,"email":"x@y.example","orgName":"Org"}'; exit 0 ;;
+esac
+
+n=$(( $(cat "$d/runs" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$d/runs"
+printf '%s\0' "$@" > "$d/argv.$n"
+env > "$d/env.$n"
+here=$(command pwd); echo "$here" > "$d/cwd.$n"
+echo $$ > "$d/leader.pid"
+cat > "$d/stdin.$n"
+
+case "$mode" in
+  stream)
+    init; delta "one "; sleep 0.05; delta "two "; sleep 0.05; delta "three."; sleep 0.05; result ;;
+  e2e)
+    init
+    if grep -q '^## Tool results' "$d/stdin.$n"; then
+      delta "bus.ts imports schema.ts [e1][e2][e13]. It is used a lot [e1]. It is used some [e1]. Everything breaks [e99]."
+    else
+      delta "Let me look.\n"
+      delta '```cartoline-calls\n[{\"name\": \"neighbors\", \"args\": {\"node\": \"n23\", \"depth\": 1}}]\n```\n'
+    fi
+    result ;;
+  repair)
+    init
+    if grep -q 'Rewrite the answer' "$d/stdin.$n"; then
+      delta "bus.ts imports schema.ts [e1][e2][e13]."
+    else
+      delta "Everything breaks [e90]. Nothing works [e91]. All is lost [e92]."
+    fi
+    result ;;
+  silent) sleep 600 ;;
+  idle) init; delta "one "; sleep 600 ;;
+  cancel)
+    sleep 600 &
+    echo $! > "$d/child.pid"
+    init; delta "working "; wait ;;
+  bigline) head -c 2097152 /dev/zero | tr '\0' a; sleep 600 ;;
+  flood)
+    init
+    yes '{"type":"noop","pad":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}' | head -n 400000
+    sleep 600 ;;
+  stderr)
+    init; head -c 52428800 /dev/zero >&2; delta "bus.ts imports schema.ts [e1][e2][e13]."; result ;;
+  tools) printf '%s\n' '{"type":"system","subtype":"init","tools":["Bash"],"mcp_servers":[]}'; sleep 600 ;;
+  mcp) printf '%s\n' '{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"x","status":"connected"}]}'; sleep 600 ;;
+  tool_use)
+    init
+    printf '%s\n' '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"Bash","input":{}}}}'
+    sleep 600 ;;
+  auth_error)
+    init; printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}' ;;
+  crash) echo "boom: something broke" >&2; exit 3 ;;
+  crash_trace) echo "TypeError: x is undefined" >&2; echo "    at run (cli.js:4012:33)" >&2; exit 3 ;;
+  api500)
+    init
+    printf '%s\n' '{"type":"result","subtype":"success","is_error":true,"result":"API Error: 500 {\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal server error\"},\"request_id\":\"req_011CV4013\"}"}' ;;
+  long)
+    init
+    i=0
+    while [ $i -lt 400 ]; do
+      delta "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+      i=$((i + 1))
+    done
+    sleep 600 ;;
+  whole)
+    init
+    printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"bus.ts imports schema.ts [e1][e2][e13]."}]}}'
+    result ;;
+  *) init; delta "bus.ts imports "; delta "schema.ts [e1][e2][e13]."; result ;;
+esac

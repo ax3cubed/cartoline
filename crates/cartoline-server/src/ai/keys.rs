@@ -39,6 +39,8 @@ pub enum KeyError {
     Unavailable(String),
     #[error("a key can't be empty or hold a line break")]
     Empty,
+    #[error("this provider takes no key: it is an installed agent that uses its own sign-in")]
+    NoKey,
 }
 
 /// Where a key comes from, as the browser and `ai providers` show it.
@@ -422,7 +424,7 @@ impl KeyStore {
     /// The key for `p` to be sent to `origin`, and where it came from. A saved key bound to a
     /// different origin is deleted and not returned.
     pub fn resolve(&self, p: &Provider, origin: &str) -> Option<(SecretString, Source)> {
-        if p.auth == Auth::None {
+        if p.auth != Auth::ApiKey {
             return None;
         }
         if let Some(k) = self.env_secret(p) {
@@ -484,6 +486,9 @@ impl KeyStore {
     /// Saves a key for `p`, bound to `origin`. Keychain first; on Linux with no Secret Service the
     /// file. An environment-set key is locked.
     pub fn set(&self, p: &Provider, origin: &str, key: &str) -> Result<(), KeyError> {
+        if p.auth == Auth::Cli {
+            return Err(KeyError::NoKey);
+        }
         if key.is_empty() || key.contains(['\n', '\r']) {
             return Err(KeyError::Empty);
         }

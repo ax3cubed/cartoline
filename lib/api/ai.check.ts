@@ -32,3 +32,26 @@ assert.ok(t.m.get(LEGACY_KEY)!.includes(fake));
 const u = store(JSON.stringify({ apiKey: "", keys: {} }));
 assert.deepEqual(await migrateLegacyKeys(u, async () => { throw new Error("posted"); }), { found: [], saved: [], skipped: [] });
 assert.equal(u.m.get(LEGACY_KEY), "{}");
+
+// Installed agents: the chip for each state, no key form, and choosing only when ready and not local-only.
+{
+  const { agentChip, agentModels, canChoose, hintParts } = await import("./agent.ts");
+  assert.deepEqual(hintParts("run `codex login` in a terminal"), [
+    { text: "run ", code: false }, { text: "codex login", code: true }, { text: " in a terminal", code: false },
+  ]);
+  assert.deepEqual(hintParts("a ` stray"), [{ text: "a ` stray", code: false }]);
+  assert.deepEqual(agentChip({ state: "ready", version: "2.1.358" }), { tone: "ok", label: "Ready · 2.1.358" });
+  assert.equal(agentChip({ state: "not_installed" }).label, "Not installed");
+  const out = agentChip({ state: "not_logged_in", hint: "run `claude auth login` in a terminal" });
+  assert.equal(out.label, "Not signed in");
+  assert.ok(out.note?.includes("claude auth login"));
+  assert.equal(agentChip({ state: "needs_update", version: "1.0.0", hint: "update it" }).label, "Update needed");
+  const p = { local: false, agent: { state: "ready" as const, version: "2.1.358" } };
+  assert.equal(canChoose(p, false), true);
+  assert.equal(canChoose(p, true), false, "local-only refuses an agent");
+  assert.equal(canChoose({ ...p, agent: { state: "not_logged_in" } }, false), false);
+  assert.equal(canChoose({ local: true }, true), true);
+  assert.equal(canChoose({ local: false }, true), false);
+  assert.deepEqual(agentModels("claude-cli", ["claude-default", "sonnet"]).map((m) => m.name), ["CLI default", "Sonnet"]);
+  assert.ok(agentModels("codex-cli", ["codex-default"]).every((m) => m.description === "Uses your plan"));
+}

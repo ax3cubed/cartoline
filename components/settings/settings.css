@@ -27,6 +27,7 @@
 .set-chip.is-off { color: var(--muted); }
 .set-chip.is-acc { color: var(--accent); border-color: var(--accent-line); }
 .set-input, .set-select, .set-area { width: 100%; min-height: 2.5rem; border-radius: 0.625rem; border: 1px solid var(--control); background: var(--bg); color: var(--text); padding: 0 0.75rem; font-size: 0.8125rem; }
+.set-code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.75rem; user-select: all; }
 .set-input.is-mono, .set-area { font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.75rem; }
 .set-area { padding: 0.625rem 0.75rem; line-height: 1.6; resize: vertical; }
 .set-label { display: flex; flex-direction: column; gap: 0.375rem; font-size: 0.8125rem; color: var(--body); }

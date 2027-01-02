@@ -12,6 +12,7 @@ export type { PrivacyStatus, Selection };
 export const toProvider = (p: ApiProvider): Provider => ({
   id: p.id, name: p.name, keySaved: p.key_saved, models: p.models, local: p.local,
   source: p.key_source, locked: p.locked, host: p.base_url ? p.base_url.replace(/^https?:\/\//, "") : undefined,
+  ...(p.cli ? { agent: p.cli } : {}),
 });
 
 export const loadProviders = () => get<ApiProvider[]>(`${AI}/providers`).then((r) => r.data.map(toProvider));
