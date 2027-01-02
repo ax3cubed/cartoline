@@ -112,9 +112,10 @@ export interface McpTool { name: McpToolName; summary: string; access: "read" | 
 // ---------- models and settings ----------
 export interface Provider {
   id: string; name: string; keySaved: boolean; models: string[]; local: boolean;
-  source?: "env" | "keychain" | "file" | "none"; // where the key is kept; absent in demo
+  source?: "env" | "keychain" | "file" | "none" | "cli"; // where the key is kept; absent in demo
   locked?: boolean; // the environment sets the key, so the app can't change it
   host?: string; // display only
+  agent?: { state: "ready" | "not_installed" | "not_logged_in" | "needs_update"; version?: string | null; hint?: string | null }; // an installed agent (claude, codex)
 }
 export interface AppearanceSettings {
   theme: "system" | "light" | "dark";

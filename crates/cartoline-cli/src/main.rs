@@ -171,7 +171,8 @@ enum ScipCommand {
 
 #[derive(Subcommand)]
 enum AiCommand {
-    /// List the model providers, built in and from providers.toml, with whether a key is saved.
+    /// List the model providers, built in and from providers.toml, with whether a key is saved or
+    /// an installed agent is ready.
     Providers,
     /// Save or remove a provider's key.
     #[command(subcommand)]

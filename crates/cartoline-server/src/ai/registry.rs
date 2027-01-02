@@ -3,8 +3,11 @@
 //! non-address fields. A built-in's base URL is a constant the file cannot change, so a key saved
 //! for `anthropic` can only ever go to `api.anthropic.com`.
 //!
-//! Auth kinds are `api_key` and `none`. There is no OAuth kind and no code path that opens a login
-//! page (G1).
+//! Auth kinds are `api_key`, `none` and `cli`. There is no OAuth kind and no code path that opens a
+//! login page (G1). `cli` is an installed agent (`claude`, `codex`) that the user signed in to in a
+//! terminal; Cartoline runs it as a text-only model (`ai::cli`) and never reads its credentials.
+//! Those two are built in only: a file can rename them or list their models, nothing else, so no
+//! setting anywhere names a program to run.
 
 use std::path::{Path, PathBuf};
 
@@ -23,6 +26,10 @@ pub enum Kind {
     Ollama,
     /// Any server that speaks the OpenAI chat API (LM Studio, vLLM, xAI, a team endpoint).
     OpenaiCompatible,
+    /// The user's installed `claude` command, run as a text-only model. Built in only.
+    ClaudeCli,
+    /// The user's installed `codex` command, run as a text-only model. Built in only.
+    CodexCli,
     /// Scripted answers for tests. Accepted only in test builds.
     #[cfg(test)]
     Fake,
@@ -33,6 +40,8 @@ pub enum Kind {
 pub enum Auth {
     ApiKey,
     None,
+    /// The installed agent's own sign-in. Built in only; no key is stored or sent by Cartoline.
+    Cli,
 }
 
 /// One `[[provider]]` table of the file.
@@ -40,15 +49,17 @@ pub enum Auth {
 #[serde(deny_unknown_fields)]
 pub struct FileEntry {
     /// Up to 40 lowercase letters, digits and `-`. A built-in's id (anthropic, openai, google, xai,
-    /// ollama) changes that provider; any other adds one.
+    /// ollama, claude-cli, codex-cli) changes that provider; any other adds one. The installed
+    /// agents claude-cli and codex-cli take only `name` and `models`.
     pub id: String,
-    /// The API it speaks. Custom entries only, and required for them.
+    /// The API it speaks. Custom entries only, and required for them; `claude_cli` and `codex_cli`
+    /// are built in only.
     pub kind: Option<Kind>,
     /// The name shown in the app [default: the id].
     pub name: Option<String>,
     /// Custom entries only, and required for them; a built-in's address is fixed.
     pub base_url: Option<String>,
-    /// Custom entries only [default: api_key].
+    /// Custom entries only [default: api_key]; `cli` is built in only.
     pub auth: Option<Auth>,
     /// The environment variable that holds this provider's key. Ambient variables are never read
     /// unless named here.
@@ -109,6 +120,11 @@ impl Provider {
         self.auth == Auth::None
     }
 
+    /// An installed agent (`claude`, `codex`) rather than an HTTP API.
+    pub fn is_cli(&self) -> bool {
+        self.auth == Auth::Cli
+    }
+
     pub fn prices(&self) -> Option<crate::ask::budget::Prices> {
         crate::ask::budget::Prices::new(
             self.input_per_mtok,
@@ -142,7 +158,7 @@ const fn b(
     }
 }
 
-const BUILTINS: [Builtin; 5] = [
+const BUILTINS: [Builtin; 7] = [
     b(
         "anthropic",
         "Claude",
@@ -178,7 +194,36 @@ const BUILTINS: [Builtin; 5] = [
         "http://127.0.0.1:11434",
         Auth::None,
     ),
+    // The base URL of an installed agent is never dialled by Cartoline. It names where the agent
+    // itself connects, so `local_only` refuses it and the host notice names the real destination.
+    b(
+        "claude-cli",
+        "Installed agent: claude",
+        Kind::ClaudeCli,
+        "https://api.anthropic.com",
+        Auth::Cli,
+    ),
+    b(
+        "codex-cli",
+        "Installed agent: codex",
+        Kind::CodexCli,
+        "https://chatgpt.com",
+        Auth::Cli,
+    ),
 ];
+
+/// The model id that sends no `--model`, so the agent uses its own default.
+pub const CLI_DEFAULT_CLAUDE: &str = "claude-default";
+pub const CLI_DEFAULT_CODEX: &str = "codex-default";
+
+fn builtin_models(kind: Kind) -> Vec<String> {
+    let v: &[&str] = match kind {
+        Kind::ClaudeCli => &[CLI_DEFAULT_CLAUDE, "sonnet", "opus", "haiku"],
+        Kind::CodexCli => &[CLI_DEFAULT_CODEX],
+        _ => &[],
+    };
+    v.iter().map(|m| (*m).to_owned()).collect()
+}
 
 /// A file that could not be used: where, and why.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -223,7 +268,7 @@ fn builtins() -> Vec<Provider> {
             input_per_mtok: None,
             output_per_mtok: None,
             cached_per_mtok: None,
-            models: Vec::new(),
+            models: builtin_models(b.kind),
             origin: "builtin",
         })
         .collect()
@@ -297,6 +342,21 @@ pub fn parse(path: &Path, text: &str) -> Result<Vec<Provider>, RegistryError> {
             if p.origin == "custom" {
                 return Err(bad(at, format!("provider `{}` is defined twice", e.id)));
             }
+            if p.auth == Auth::Cli
+                && (e.key_env.is_some()
+                    || e.context_window.is_some()
+                    || e.input_per_mtok.is_some()
+                    || e.output_per_mtok.is_some()
+                    || e.cached_per_mtok.is_some())
+            {
+                return Err(bad(
+                    at,
+                    format!(
+                        "`{}` is an installed agent: only its `name` and `models` can be changed",
+                        e.id
+                    ),
+                ));
+            }
             if e.base_url.is_some() || e.kind.is_some() || e.auth.is_some() || e.allow_http {
                 return Err(bad(
                     at,
@@ -319,6 +379,15 @@ pub fn parse(path: &Path, text: &str) -> Result<Vec<Provider>, RegistryError> {
                 p.name = n;
             }
             continue;
+        }
+        if matches!(e.kind, Some(Kind::ClaudeCli | Kind::CodexCli)) || e.auth == Some(Auth::Cli) {
+            return Err(bad(
+                at,
+                format!(
+                    "`{}`: installed agents are built in (claude-cli, codex-cli) and can't be added",
+                    e.id
+                ),
+            ));
         }
         let (Some(kind), Some(base_url)) = (e.kind, e.base_url) else {
             return Err(bad(
@@ -371,10 +440,13 @@ pub struct Info {
     pub auth: Auth,
     pub origin: &'static str,
     pub key_saved: bool,
-    /// `env`, `keychain`, `file` or `none`.
+    /// `env`, `keychain`, `file`, `none` or `cli` (the installed agent's own sign-in).
     pub source: &'static str,
     pub context_window: Option<u32>,
     pub models: Vec<String>,
+    /// An installed agent's state; set by the caller that detected it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cli: Option<cartoline_api::types::CliStatus>,
 }
 
 /// The providers with their key state; `key_state` says `(saved, source)` for one.
@@ -385,10 +457,10 @@ pub fn list(
     providers
         .iter()
         .map(|p| {
-            let (key_saved, source) = if p.auth == Auth::None {
-                (false, "none")
-            } else {
-                key_state(p)
+            let (key_saved, source) = match p.auth {
+                Auth::None => (false, "none"),
+                Auth::Cli => (false, "cli"),
+                Auth::ApiKey => key_state(p),
             };
             Info {
                 id: p.id.clone(),
@@ -401,6 +473,7 @@ pub fn list(
                 source,
                 context_window: p.context_window,
                 models: p.models.clone(),
+                cli: None,
             }
         })
         .collect()

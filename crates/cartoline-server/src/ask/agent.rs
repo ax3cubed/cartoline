@@ -56,6 +56,9 @@ pub struct Model {
     /// Where the client connects, which the outbound policy judges before the loop starts.
     pub base_url: String,
     pub allow_http: bool,
+    /// An installed agent (`ai::cli`) that bills the user's own plan: Ask may use it when the user
+    /// asks, background jobs (summaries) never do.
+    pub cli: bool,
 }
 
 /// How the model's part of a run ended.
@@ -81,6 +84,19 @@ pub struct Report {
     /// What the model was given, for the retrieval inspector (AI-17); `None` when the run ended
     /// before the first request was built.
     pub context: Option<Captured>,
+    /// Per round, what an installed agent reported: ms to its process start and to its first
+    /// text. Empty for the HTTP providers.
+    pub timing: Vec<Timing>,
+}
+
+/// One round's start-up times, in ms from the round's start.
+#[derive(Debug, Default, Clone, Copy, serde::Serialize)]
+pub struct Timing {
+    pub spawn_ms: Option<u32>,
+    /// The first answer text. Claude streams deltas, so this is time to first token; Codex sends
+    /// whole messages (or growing `item.updated` copies, when it emits them), so there it can be
+    /// the whole message's latency, and the two agents' numbers aren't comparable.
+    pub first_token_ms: Option<u32>,
 }
 
 /// What `drive` learns about the context besides how the run ended.
@@ -156,6 +172,23 @@ async fn round(
     req: ModelRequest,
     run: &Run,
     usage: &mut Usage,
+    timing: &mut Vec<Timing>,
+) -> Result<Round, RoundErr> {
+    let mut t = Timing::default();
+    let r = round_events(client, req, run, usage, &mut t).await;
+    // Kept however the round ended, so a slow start is measured on a failed round too.
+    if t.spawn_ms.is_some() || t.first_token_ms.is_some() {
+        timing.push(t);
+    }
+    r
+}
+
+async fn round_events(
+    client: &dyn ModelClient,
+    req: ModelRequest,
+    run: &Run,
+    usage: &mut Usage,
+    tm: &mut Timing,
 ) -> Result<Round, RoundErr> {
     let mut s = client.stream(req);
     let mut r = Round::default();
@@ -195,6 +228,8 @@ async fn round(
                 usage.cached_tokens += cached;
                 usage.cache_write_tokens += cache_write;
             }
+            Some(Ok(ModelEvent::Spawned { ms })) => tm.spawn_ms = Some(ms),
+            Some(Ok(ModelEvent::FirstToken { ms })) => tm.first_token_ms = Some(ms),
         }
     }
 }
@@ -228,6 +263,7 @@ pub fn run(
     };
     let mut cx = Ctx::default();
     let mut rounds = 0;
+    let mut timing = Vec::new();
     let rt = tokio::runtime::Handle::current();
     let outcome = drive(
         &rt,
@@ -240,6 +276,7 @@ pub fn run(
         &mut usage,
         &mut rounds,
         &mut cx,
+        &mut timing,
     );
     usage.cost_usd = m.prices.as_ref().map(|p| budget::cost(&usage, p));
     let context = cx.captured.take().map(|mut c| {
@@ -259,6 +296,7 @@ pub fn run(
         first_reported: cx.first_reported,
         dropped: cx.dropped,
         context,
+        timing,
     }
 }
 
@@ -274,6 +312,7 @@ fn drive(
     usage: &mut Usage,
     rounds: &mut u32,
     cx: &mut Ctx,
+    timing: &mut Vec<Timing>,
 ) -> Outcome {
     let nonce = prompt::new_nonce();
     // AI-14: the findings are packed in order while the estimate fits the budget (the engine's rows
@@ -430,7 +469,7 @@ fn drive(
                 steps: steps.clone(),
             };
             *rounds += 1;
-            match rt.block_on(round(m.client.as_ref(), req, run, usage)) {
+            match rt.block_on(round(m.client.as_ref(), req, run, usage, timing)) {
                 Ok(r) => {
                     if cx.first_reported.is_none() && usage.prompt_tokens > 0 {
                         cx.first_reported = Some(usage.prompt_tokens);

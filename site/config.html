@@ -137,14 +137,14 @@
 <ul class="cmdlist">
 <li><code>provider</code><span><em>list of object, default <code>[]</code></em>. One <code>[provider]</code> table per provider.</span></li>
 <li><code>provider[].allow_http</code><span><em>boolean, default <code>false</code></em>. <code>http://</code> to a non-loopback host is refused unless this is set (AI-09). Custom entries only.</span></li>
-<li><code>provider[].auth</code><span><em>one of "api_key", "none"</em>. Custom entries only [default: api_key].</span></li>
+<li><code>provider[].auth</code><span><em>one of "api_key", "none", "cli"</em>. Custom entries only [default: api_key]; <code>cli</code> is built in only.</span></li>
 <li><code>provider[].base_url</code><span><em>string</em>. Custom entries only, and required for them; a built-in's address is fixed.</span></li>
 <li><code>provider[].cached_per_mtok</code><span><em>number</em>. US dollars per million cached input tokens.</span></li>
 <li><code>provider[].context_window</code><span><em>integer</em>. The model's context window, in tokens.</span></li>
-<li><code>provider[].id</code><span><em>string, required</em>. Up to 40 lowercase letters, digits and <code>-</code>. A built-in's id (anthropic, openai, google, xai, ollama) changes that provider; any other adds one.</span></li>
+<li><code>provider[].id</code><span><em>string, required</em>. Up to 40 lowercase letters, digits and <code>-</code>. A built-in's id (anthropic, openai, google, xai, ollama, claude-cli, codex-cli) changes that provider; any other adds one. The installed agents claude-cli and codex-cli take only <code>name</code> and <code>models</code>.</span></li>
 <li><code>provider[].input_per_mtok</code><span><em>number</em>. US dollars per million input tokens (AI-14). Prices are shown only when <code>input_per_mtok</code> and <code>output_per_mtok</code> are both set; they are never fetched.</span></li>
 <li><code>provider[].key_env</code><span><em>string</em>. The environment variable that holds this provider's key. Ambient variables are never read unless named here.</span></li>
-<li><code>provider[].kind</code><span><em>one of "anthropic", "openai", "google", "ollama", "openai_compatible"</em>. The API it speaks. Custom entries only, and required for them.</span></li>
+<li><code>provider[].kind</code><span><em>one of "anthropic", "openai", "google", "ollama", "openai_compatible", "claude_cli", "codex_cli"</em>. The API it speaks. Custom entries only, and required for them; <code>claude_cli</code> and <code>codex_cli</code> are built in only.</span></li>
 <li><code>provider[].models</code><span><em>list of string, default <code>[]</code></em>. Model ids to offer; on a built-in, replaces its list.</span></li>
 <li><code>provider[].name</code><span><em>string</em>. The name shown in the app [default: the id].</span></li>
 <li><code>provider[].output_per_mtok</code><span><em>number</em>. US dollars per million output tokens.</span></li>

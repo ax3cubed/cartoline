@@ -52,6 +52,8 @@ impl App {
     pub fn new(data_dir: PathBuf, home: Option<PathBuf>, info: &ServerInfo) -> Self {
         let p = info.port;
         let keys = crate::ai::keys::KeyStore::open(&data_dir);
+        // Run folders an installed agent left behind when the process died.
+        crate::ai::cli::proc::sweep(&data_dir);
         Self {
             data_dir,
             home,

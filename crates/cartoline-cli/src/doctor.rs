@@ -388,6 +388,26 @@ impl Check for Schedule<'_> {
     }
 }
 
+/// Ask on an installed agent (`claude`, `codex`): whether each is ready, and the names (never
+/// the values) of the variables it would be given. Optional, so it never fails.
+struct AskAgents;
+impl Check for AskAgents {
+    fn id(&self) -> String {
+        "ask-agents".into()
+    }
+    fn run(&self) -> Outcome {
+        use cartoline_server::ai::cli::{detect, proc::EnvPolicy};
+        let env = EnvPolicy::process(&[]);
+        let (claude, codex) = detect::detect_both(&env);
+        Outcome::Pass(format!(
+            "claude {}; codex {}; they get only {}",
+            crate::ai::cli_words(&claude.status),
+            crate::ai::cli_words(&codex.status),
+            env.names().join(", ")
+        ))
+    }
+}
+
 struct Agents<'a>(&'a Ctx);
 impl Check for Agents<'_> {
     fn id(&self) -> String {
@@ -525,6 +545,7 @@ pub fn run(out: &Out, dir: &Path, fix: bool) -> Result<(), Report> {
     checks.push(Box::new(Hooks(&ctx)));
     checks.push(Box::new(Schedule(&ctx)));
     checks.push(Box::new(Agents(&ctx)));
+    checks.push(Box::new(AskAgents));
     checks.push(Box::new(Clones(&ctx)));
     checks.push(Box::new(Version(&ctx)));
 

@@ -185,6 +185,7 @@ fn ask(env: &Env, d: &dyn Driver, case: &Case) -> Outcome {
         local: false,
         base_url: "http://127.0.0.1:11434".into(),
         allow_http: false,
+        cli: false,
     }));
     let req = RunRequest {
         question: case.question.into(),

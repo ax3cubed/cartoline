@@ -56,6 +56,7 @@ fn ask(
         local: false,
         base_url: "http://127.0.0.1:11434".into(),
         allow_http: false,
+        cli: false,
     }));
     let req = RunRequest {
         question: question.into(),

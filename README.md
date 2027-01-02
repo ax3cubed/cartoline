@@ -30,7 +30,7 @@ What you get:
 - **The map.** Network, Adaptive and Ontology layouts with a morph between them, a focus view, a time scrubber, a side panel of metrics, and WebGL for large workspaces.
 - **Corrections.** Fix a wrong link in the app or in a committed `cartoline.overrides.yaml`, with a reason. `cartoline check` fails CI on a stale correction or a broken architecture rule.
 - **Impact.** `cartoline impact` says what a branch, a commit range or your uncommitted changes would affect, across services.
-- **Ask the map.** An agent that answers by calling graph tools and checks its citations before it shows an answer. It works with no model, or with a model you choose: Anthropic, OpenAI, Gemini, or any OpenAI-compatible endpoint, local or hosted. Keys stay in your system keychain.
+- **Ask the map.** An agent that answers by calling graph tools and checks its citations before it shows an answer. It works with no model, or with a model you choose: Anthropic, OpenAI, Gemini, or any OpenAI-compatible endpoint, local or hosted. Keys stay in your system keychain. If you use Claude Code or the Codex CLI, Ask can run your installed `claude` or `codex` with your own plan instead of an API key ([how](site/get-started.html#ask)).
 - **MCP.** Coding agents query the map through eight tools over stdio, or loopback HTTP. `cartoline agents install` sets them up.
 
 Nothing needs an account or a server. The only commands that contact another host are `sync --fetch` and Ask, when you choose a hosted model.

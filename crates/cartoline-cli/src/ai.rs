@@ -4,10 +4,13 @@
 
 use std::io::{BufRead, IsTerminal};
 
+use cartoline_api::types::{CliState, CliStatus};
 use cartoline_core::{ExitCode, Report};
+use cartoline_server::ai::cli::detect;
+use cartoline_server::ai::cli::proc::EnvPolicy;
 use cartoline_server::ai::keys::KeyStore;
 use cartoline_server::ai::policy::{self, OutboundPolicy};
-use cartoline_server::ai::registry::{self, Provider};
+use cartoline_server::ai::registry::{self, Kind, Provider};
 use serde_json::json;
 
 use crate::output::Out;
@@ -61,19 +64,55 @@ fn origin(p: &Provider) -> String {
         .unwrap_or_default()
 }
 
+/// An installed agent's state in a few words.
+pub fn cli_words(s: &CliStatus) -> String {
+    let v = s
+        .version
+        .as_deref()
+        .map(|v| format!(" {v}"))
+        .unwrap_or_default();
+    let hint = s
+        .hint
+        .as_deref()
+        .map(|h| format!(": {h}"))
+        .unwrap_or_default();
+    match s.state {
+        CliState::Ready => format!("ready{v}"),
+        CliState::NotInstalled => "not installed".into(),
+        CliState::NotLoggedIn => format!("not signed in{hint}"),
+        CliState::NeedsUpdate => format!("update needed{v}{hint}"),
+    }
+}
+
 fn providers(out: &Out) -> Result<(), Report> {
     let (keys, reg) = load()?;
-    let rows = registry::list(&reg, |p| keys.state(p));
+    let mut rows = registry::list(&reg, |p| keys.state(p));
+    let deny: Vec<String> = reg.iter().filter_map(|p| p.key_env.clone()).collect();
+    let (claude, codex) = detect::detect_both(&EnvPolicy::process(&deny));
+    for r in &mut rows {
+        r.cli = match r.kind {
+            Kind::ClaudeCli => Some(claude.status.clone()),
+            Kind::CodexCli => Some(codex.status.clone()),
+            _ => None,
+        };
+    }
     let human: Vec<String> = rows
         .iter()
-        .map(|r| {
-            format!(
+        .map(|r| match &r.cli {
+            Some(s) => format!(
+                "{:<12} {:<8} {:<42} agent {}",
+                r.id,
+                r.origin,
+                "uses your plan",
+                cli_words(s)
+            ),
+            None => format!(
                 "{:<12} {:<8} {:<42} key {}",
                 r.id,
                 r.origin,
                 r.base_url,
                 if r.key_saved { r.source } else { "not saved" }
-            )
+            ),
         })
         .collect();
     out.print(&human.join("\n"), json!({ "providers": rows }));
@@ -150,13 +189,25 @@ fn test(out: &Out, id: &str) -> Result<(), Report> {
     let p = find(&reg, id)?;
     let verdict = OutboundPolicy::default().check_url(&p.base_url, p.allow_http);
     let (saved, source) = keys.state(p);
-    let ok = verdict.is_ok() && (saved || p.auth == registry::Auth::None);
-    let why = match &verdict {
-        Ok(_) => format!(
+    let agent = cartoline_server::ai::cli::Flavor::of(p.kind).map(|f| {
+        let deny: Vec<String> = reg.iter().filter_map(|p| p.key_env.clone()).collect();
+        detect::detect(f, &EnvPolicy::process(&deny))
+    });
+    let ok = verdict.is_ok()
+        && match &agent {
+            Some(d) => d.ready(),
+            None => saved || p.auth == registry::Auth::None,
+        };
+    let why = match (&verdict, &agent) {
+        (Ok(_), Some(d)) => format!(
+            "the agent's service passes the outbound policy; agent {}",
+            cli_words(&d.status)
+        ),
+        (Ok(_), None) => format!(
             "the address passes the outbound policy; key {}",
             if saved { source } else { "not saved" }
         ),
-        Err(e) => e.to_string(),
+        (Err(e), _) => e.to_string(),
     };
     out.print(
         &format!(

@@ -369,8 +369,9 @@ fn the_human_output_is_one_line_per_check() {
     let o = e.run(&["doctor", e.root.to_str().unwrap()]);
     let text = String::from_utf8(o.stdout).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    // git, workspace, index, hooks, schedule, agents, clones, version: no repos without a workspace.
-    assert_eq!(lines.len(), 8, "{text}");
+    // git, workspace, index, hooks, schedule, agents, ask-agents, clones, version: no repos
+    // without a workspace.
+    assert_eq!(lines.len(), 9, "{text}");
     assert!(lines[0].starts_with("ok   git: git "));
     assert!(lines[1].starts_with("warn workspace: no workspace covers "));
     assert!(lines[1].contains(" · fix: cartoline init "));

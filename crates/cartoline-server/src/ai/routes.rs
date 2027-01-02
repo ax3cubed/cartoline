@@ -14,6 +14,8 @@ use cartoline_api::types::{
 };
 use cartoline_core::paths;
 
+use super::cli::proc::EnvPolicy;
+use super::cli::{Flavor, detect};
 use super::keys::{KeyError, KeyStore, Source};
 use super::policy;
 use super::registry::{self, Kind, Provider};
@@ -26,6 +28,8 @@ fn kind(k: Kind) -> ProviderKind {
         Kind::Google => ProviderKind::Gemini,
         Kind::Ollama => ProviderKind::Ollama,
         Kind::OpenaiCompatible => ProviderKind::OpenaiCompatible,
+        Kind::ClaudeCli => ProviderKind::ClaudeCli,
+        Kind::CodexCli => ProviderKind::CodexCli,
         #[cfg(test)]
         Kind::Fake => ProviderKind::OpenaiCompatible,
     }
@@ -59,7 +63,32 @@ pub(crate) fn is_local(p: &Provider) -> bool {
     })
 }
 
-fn api(keys: &KeyStore, p: &Provider) -> Api {
+/// The environment an installed agent would get: every `key_env` of the registry is left out.
+pub(crate) fn cli_env(ps: &[Provider]) -> EnvPolicy {
+    let deny: Vec<String> = ps.iter().filter_map(|p| p.key_env.clone()).collect();
+    EnvPolicy::process(&deny)
+}
+
+/// An installed agent's state, from the detection cache.
+pub(crate) fn cli_state(p: &Provider, env: &EnvPolicy) -> Option<detect::Detected> {
+    Flavor::of(p.kind).map(|f| detect::detect(f, env))
+}
+
+fn api(keys: &KeyStore, p: &Provider, cli: Option<&detect::Detected>) -> Api {
+    if p.is_cli() {
+        return Api {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            kind: kind(p.kind),
+            base_url: Some(p.base_url.clone()),
+            key_saved: false,
+            locked: false,
+            key_source: KeySource::Cli,
+            models: p.models.clone(),
+            local: false,
+            cli: cli.map(|d| d.status.clone()),
+        };
+    }
     let origin = origin(p);
     let src = keys.resolve(p, &origin).map(|(_, s)| s);
     let local = is_local(p);
@@ -78,6 +107,7 @@ fn api(keys: &KeyStore, p: &Provider) -> Api {
         },
         models: p.models.clone(),
         local,
+        cli: None,
     }
 }
 
@@ -117,7 +147,21 @@ fn key_failed(e: &KeyError) -> Response {
 pub async fn get_providers(State(app): State<Arc<App>>) -> Response {
     let a = app.clone();
     let done = tokio::task::spawn_blocking(move || {
-        all(&a).map(|ps| ps.iter().map(|p| api(&a.keys, p)).collect::<Vec<_>>())
+        all(&a).map(|ps| {
+            // Both agents are looked at together, from the cache; a cold cache probes them in
+            // parallel, a stale one answers at once and refreshes in the background.
+            let (claude, codex) = detect::detect_both(&cli_env(&ps));
+            ps.iter()
+                .map(|p| {
+                    let d = match p.kind {
+                        Kind::ClaudeCli => Some(&claude),
+                        Kind::CodexCli => Some(&codex),
+                        _ => None,
+                    };
+                    api(&a.keys, p, d)
+                })
+                .collect::<Vec<_>>()
+        })
     })
     .await;
     match done {
@@ -323,8 +367,14 @@ pub(crate) fn read_selection(dir: &std::path::Path) -> Selection {
 
 fn selected(app: &App) -> Option<(Provider, bool)> {
     let sel = read_selection(&app.data_dir);
-    let p = all(app).ok()?.into_iter().find(|p| p.id == sel.provider)?;
-    let key = app.keys.resolve(&p, &origin(&p)).is_some();
+    let ps = all(app).ok()?;
+    let p = ps.iter().find(|p| p.id == sel.provider)?.clone();
+    // An installed agent is usable when it is ready; it sends text to its own service.
+    let key = if p.is_cli() {
+        cli_state(&p, &cli_env(&ps)).is_some_and(|d| d.ready())
+    } else {
+        app.keys.resolve(&p, &origin(&p)).is_some()
+    };
     Some((p, key))
 }
 

@@ -381,6 +381,7 @@ dependencies = [
  "keyring-core",
  "regex",
  "rmcp",
+ "rustix",
  "rustls",
  "rustls-platform-verifier",
  "schemars",

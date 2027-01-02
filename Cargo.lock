@@ -580,6 +580,7 @@ dependencies = [
  "proptest",
  "regex",
  "rmcp",
+ "rustix",
  "rustls",
  "rustls-platform-verifier",
  "schemars",

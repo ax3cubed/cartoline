@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "next/link";
-import { BookOpen, ChevronDown, GitCompareArrows, Info, List, Route, Server, SquarePen, Zap } from "lucide-react";
+import { BookOpen, ChevronDown, GitCompareArrows, Info, List, Route, Server, SquarePen, Terminal, Zap } from "lucide-react";
 import { SUGGESTIONS, type Answer } from "@/lib/ask";
-import { loadSelection, migrateOnce, saveSelection } from "@/lib/api/ai";
+import { loadProviders, loadSelection, migrateOnce, saveSelection } from "@/lib/api/ai";
+import { agentModels } from "@/lib/api/agent";
+import type { Provider } from "@/lib/model";
 import { DEFAULT_AI, loadAi, modelName, saveAi, type AiSettings } from "@/lib/ai";
 import { getAskHistory } from "@/lib/source";
 import { useLive, useWorkspaces, useWsRead } from "@/lib/api/live";
@@ -106,6 +108,7 @@ export default function Ask({ t, answer, onAnswer, onOpen, onCitation, context, 
   const turns = useMemo(() => thread?.turns ?? [], [thread]);
   const scroll = useRef<HTMLDivElement>(null);
   const [ai, setAi] = useState<AiSettings>(DEFAULT_AI);
+  const [agents, setAgents] = useState<Provider[]>([]);
   const [inspecting, setInspecting] = useState<Answer | null>(null);
   const [removed, setRemoved] = useState<string | null>(null); // the context chip the person dismissed
   const live = useLive();
@@ -125,6 +128,8 @@ export default function Ask({ t, answer, onAnswer, onOpen, onCitation, context, 
     if (!live) return;
     let on = true;
     migrateOnce().catch(() => {}).finally(() => loadSelection().then((x) => { if (on) setAi((a) => ({ ...a, provider: x.provider, model: x.model, tier: x.tier, ultra: x.ultra, models: x.models })); }, () => {}));
+    // Installed agents that are ready join the picker; the list is read once per mount.
+    loadProviders().then((ps) => { if (on) setAgents(ps.filter((p) => p.agent?.state === "ready")); }, () => {});
     return () => { on = false; };
   }, [live]);
   // After a reload, reattach to the answer that was still running (ruling N8).
@@ -139,10 +144,13 @@ export default function Ask({ t, answer, onAnswer, onOpen, onCitation, context, 
   }), [live]);
   const pick = useCallback((model: string, provider: string, effort?: ThinkingEffort) =>
     update({ model, provider, ...(effort ? { tier: TIER_OF[effort] } : {}) }), [update]);
-  // Claude, OpenAI, Gemini and Grok are always offered; models added in settings appear as one more provider.
-  const providers = useMemo<ModelPickerProvider[]>(() => ai.models.length
-    ? [...defaultModelProviders, { id: "custom", name: "Your endpoint", icon: <Server aria-hidden />, models: ai.models.map((id) => ({ id, name: modelName(id), description: "Your endpoint" })) }]
-    : [...defaultModelProviders], [ai.models]);
+  // Claude, OpenAI, Gemini and Grok are always offered; models added in settings appear as one more provider, and
+  // each ready installed agent as another, priced as "uses your plan".
+  const providers = useMemo<ModelPickerProvider[]>(() => [
+    ...defaultModelProviders,
+    ...(ai.models.length ? [{ id: "custom", name: "Your endpoint", icon: <Server aria-hidden />, models: ai.models.map((id) => ({ id, name: modelName(id), description: "Your endpoint" })) }] : []),
+    ...agents.map((p) => ({ id: p.id, name: p.name, icon: <Terminal aria-hidden />, models: agentModels(p.id, p.models) })),
+  ], [ai.models, agents]);
   const past = useMemo(() => getAskHistory(), []);
   const ctx = selected.data && selected.data.id === context && selected.data.kind !== "workspace" ? selected.data : null;
   const nav: Nav = { onOpen: onCitation ?? onOpen, hrefFor };
