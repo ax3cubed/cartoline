@@ -78,6 +78,8 @@ CREATE TABLE file_path (
 ) STRICT;
 CREATE INDEX file_path_file ON file_path (file, from_seq);
 CREATE INDEX file_path_path ON file_path (path);
+-- The files a commit changed (format 7): a seek by seq, not a scan of every version.
+CREATE INDEX file_path_seq ON file_path (from_seq, file);
 
 CREATE TABLE file_version (
   file INTEGER NOT NULL REFERENCES file (id),
@@ -86,6 +88,8 @@ CREATE TABLE file_version (
   to_seq INTEGER
 ) STRICT;
 CREATE INDEX file_version_file ON file_version (file, from_seq);
+CREATE INDEX file_version_from ON file_version (from_seq, file);
+CREATE INDEX file_version_to ON file_version (to_seq, file) WHERE to_seq IS NOT NULL;
 
 -- Facts per blob and extractor (format 6): which payload a blob's extractor produced. The
 -- payload itself is in fact_payload, once per distinct content: a package.json whose resolution

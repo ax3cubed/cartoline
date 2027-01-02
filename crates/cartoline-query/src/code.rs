@@ -3,8 +3,9 @@
 //! the server reads the blobs these name, never an object or a path a request chose.
 //!
 //! Cost: every read here is an index seek on `file_version_file` or `file_path_file` (by file,
-//! then seq), O(log n) a row, except [`Snapshot::changed_files`], which filters `file_version` and
-//! `file_path` by seq with no index of its own (the same scan `commit_symbols` pays).
+//! then seq), O(log n) a row. [`Snapshot::changed_files`] seeks the seq indexes format 7 added
+//! (`file_version_from`, `file_version_to`, `file_path_seq`) and pages by file id, so each page is
+//! O(log n + page) however long the history and however deep the page.
 
 use std::path::PathBuf;
 
@@ -308,18 +309,23 @@ impl Snapshot<'_> {
         let c = self.commit_at(sha)?;
         let seq = c.seq as i64;
         let limit = page.limit.min(MAX_CHANGED_FILES);
+        // Keyset paging: the cursor's number is the file id to start at, so a deep page costs what
+        // the first does. One branch per index, each a range seek already in file order.
         let files: Vec<i64> = self
             .conn()
             .prepare_cached(
-                "SELECT file FROM file_version WHERE from_seq = ?1 OR to_seq = ?1
-                 UNION SELECT file FROM file_path WHERE from_seq = ?1 AND via <> 'add'
-                 ORDER BY 1 LIMIT ?2 OFFSET ?3",
+                "SELECT file FROM file_version WHERE from_seq = ?1 AND file >= ?3
+                 UNION SELECT file FROM file_version WHERE to_seq = ?1 AND file >= ?3
+                 UNION SELECT file FROM file_path WHERE from_seq = ?1 AND file >= ?3
+                   AND via <> 'add'
+                 ORDER BY 1 LIMIT ?2",
             )?
             .query_map(params![seq, limit as i64 + 1, page.offset as i64], |r| {
                 r.get(0)
             })?
             .collect::<Result<_, _>>()?;
         let more = files.len() > limit;
+        let next = files.get(limit).copied();
         let mut rows = Vec::with_capacity(limit);
         for file in files.into_iter().take(limit) {
             let Some(node) = self.file_node(file)? else {
@@ -338,7 +344,7 @@ impl Snapshot<'_> {
         }
         Ok(Paged {
             rows,
-            next_cursor: more.then(|| format!("o{}", page.offset + limit)),
+            next_cursor: next.filter(|_| more).map(|f| format!("o{f}")),
         })
     }
 

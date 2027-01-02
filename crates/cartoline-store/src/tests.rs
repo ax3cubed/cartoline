@@ -765,7 +765,8 @@ fn the_v4_to_v5_migration_adds_the_symbol_tables() {
     Connection::open(&p)
         .unwrap()
         .execute_batch(&format!(
-            "{} {} UPDATE meta SET value = 4 WHERE key = 'format_version'; PRAGMA user_version = 4;",
+            "{} {} {} UPDATE meta SET value = 4 WHERE key = 'format_version'; PRAGMA user_version = 4;",
+            migrate::UNDO_V7,
             migrate::UNDO_V6,
             migrate::UNDO_V5
         ))
@@ -801,7 +802,8 @@ fn the_v3_to_v4_migration_matches_a_new_file() {
     Connection::open(&p)
         .unwrap()
         .execute_batch(&format!(
-            "{} {} {} UPDATE meta SET value = 3 WHERE key = 'format_version'; PRAGMA user_version = 3;",
+            "{} {} {} {} UPDATE meta SET value = 3 WHERE key = 'format_version'; PRAGMA user_version = 3;",
+            migrate::UNDO_V7,
             migrate::UNDO_V6,
             migrate::UNDO_V5,
             migrate::UNDO_V4
@@ -840,7 +842,8 @@ fn the_v4_to_v5_migration_adds_the_overlay_tables() {
     Connection::open(&p)
         .unwrap()
         .execute_batch(&format!(
-            "{} {} UPDATE meta SET value = 4 WHERE key = 'format_version'; PRAGMA user_version = 4;",
+            "{} {} {} UPDATE meta SET value = 4 WHERE key = 'format_version'; PRAGMA user_version = 4;",
+            migrate::UNDO_V7,
             migrate::UNDO_V6,
             migrate::UNDO_V5
         ))

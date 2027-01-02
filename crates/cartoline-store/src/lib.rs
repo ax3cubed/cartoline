@@ -34,10 +34,11 @@ pub use rusqlite;
 /// `PRAGMA application_id`: "CART" (proposed value).
 pub const APPLICATION_ID: i32 = 0x4341_5254;
 /// The index format this binary writes and reads.
-pub const FORMAT_VERSION: i64 = 6;
+pub const FORMAT_VERSION: i64 = 7;
 /// The oldest reader that can read what this binary writes. v2 to v5 only added tables and columns,
 /// so any reader could read them; v6 moves fact payloads out of `fact` into `fact_payload`, and an
-/// older reader's `SELECT payload FROM fact` would fail, so a format 5 binary must refuse it.
+/// older reader's `SELECT payload FROM fact` would fail, so a format 5 binary must refuse it. v7
+/// only adds indexes, so a format 6 binary still reads it.
 pub const MIN_READER_VERSION: i64 = 6;
 /// `PRAGMA user_version`, kept equal to the format version.
 pub const USER_VERSION: i64 = FORMAT_VERSION;
