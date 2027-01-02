@@ -65,6 +65,13 @@ impl Fixture {
         std::fs::write(p, content).expect("write");
     }
 
+    /// Like [`Fixture::write`], for content that isn't text (binary files, odd encodings).
+    pub fn write_bytes(&self, path: &str, content: &[u8]) {
+        let p = self.dir.join(path);
+        std::fs::create_dir_all(p.parent().expect("has a parent")).expect("mkdir");
+        std::fs::write(p, content).expect("write");
+    }
+
     pub fn remove(&self, path: &str) {
         let _ = std::fs::remove_file(self.dir.join(path));
     }
