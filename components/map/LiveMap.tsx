@@ -563,12 +563,15 @@ function LiveMap() {
     if (!id.startsWith(DOMAIN_PREFIX)) selectId(id);
   };
 
-  const nameOf = useCallback((id: string) => {
-    const i = fileSlice?.nodes.id.indexOf(id) ?? -1;
-    if (i >= 0) return fileSlice!.nodes.name[i];
-    return [...(structure?.services ?? []), ...(structure?.modules ?? [])].find((x) => x.id === id)?.name ?? id;
+  // id -> name, built once per slice so a hover's lookups are O(1)
+  const names = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const x of structure?.services ?? []) m.set(x.id, x.name);
+    for (const x of structure?.modules ?? []) m.set(x.id, x.name);
+    if (fileSlice) fileSlice.nodes.id.forEach((id, i) => m.set(id, fileSlice.nodes.name[i]));
+    return m;
   }, [fileSlice, structure]);
-  // O(files) a lookup: once per overlay file or slice, not once per map render
+  const nameOf = useCallback((id: string) => names.get(id) ?? id, [names]);
   const codeNode = codeT?.node;
   const codePath = useMemo(() => (codeNode ? nameOf(codeNode) : ""), [codeNode, nameOf]);
 
