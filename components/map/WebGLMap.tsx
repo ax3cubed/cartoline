@@ -112,6 +112,8 @@ const CULL_MARGIN = 0.25;
 const FADED = 0.05;
 /** A pointer leaving a node waits this long before the map un-fades, so moving to a neighbour never flickers. */
 const LEAVE_MS = 120;
+/** Past this share of the drawn lines, the 30-day highlight softens: lime at 0.6 and normal width, not 0.9 and 1.5x. */
+const RECENT_LOUD = 0.25;
 /** The graphs kept, by level and what they were built from. */
 const CACHE = 5;
 
@@ -270,12 +272,19 @@ function build(GraphCtor: typeof Graph, lv: GLLevel, level: Level, L: Layout, cs
     if (dm) { groupOf = (i) => { const d = dm.domainOf(n.id[i]); return d && dm.hub(d.id) ? d.id : undefined; }; endOf = (grp) => dm.hub(grp); }
   } else if (!c.split) groupOf = level === "module" ? (i) => lv.service(i) || undefined : (i) => lv.holder?.(i) || undefined;
   const B = bundleBy(s.links as LinkCols, n.id.length, groupOf ?? (() => undefined), { keep, recent: fresh });
+  // DESIGN.md: added in the last 30 days is lime. When recent lines are a large share of what is drawn (a busy month,
+  // a young repository) the loud lime turns the map into one green mass, so past RECENT_LOUD it softens. O(E).
+  let recentN = 0;
+  for (const j of B.fine) if (fresh(j)) recentN++;
+  for (const x of B.bundles) if (x.recent) recentN++;
+  const loud = recentN <= (B.fine.length + B.bundles.length) * RECENT_LOUD;
+  const lime = alpha(css("--up"), loud ? 0.9 : 0.6), limeW = loud ? 1.5 : 1;
   for (const j of B.fine) {
     const st = lv.diff?.link[j];
     const lvl = s.links.level[j];
     const fr = fresh(j);
-    const ec = fr ? alpha(css("--up"), 0.9) : alpha(css(st ? DIFF[st] : "--edge"), st === "unchanged" ? 0.25 : lvl === "guessed" ? 0.35 : 0.6);
-    addEdge(eid(j), n.id[s.links.from[j]], n.id[s.links.to[j]], { size: bundleWidth(s.links.weight[j], lineW) * (fr ? 1.5 : 1), color: ec, dotted: lvl !== "exact", dashed: st === "removed", recent: fr });
+    const ec = fr ? lime : alpha(css(st ? DIFF[st] : "--edge"), st === "unchanged" ? 0.25 : lvl === "guessed" ? 0.35 : 0.6);
+    addEdge(eid(j), n.id[s.links.from[j]], n.id[s.links.to[j]], { size: bundleWidth(s.links.weight[j], lineW) * (fr ? limeW : 1), color: ec, dotted: lvl !== "exact", dashed: st === "removed", recent: fr });
   }
   // a bundle: one line per ordered pair of groups, its width by count; in compare it takes its links' state when
   // they agree, else reads as changed
@@ -289,7 +298,7 @@ function build(GraphCtor: typeof Graph, lv: GLLevel, level: Level, L: Layout, cs
     if (!a || !b) return;
     let st: DiffState | undefined;
     if (lv.diff) { st = lv.diff.link[x.js[0]]; for (const j of x.js) if (lv.diff.link[j] !== st) { st = "changed"; break; } }
-    const ec = st ? alpha(css(DIFF[st]), st === "unchanged" ? 0.25 : 0.6) : x.recent ? alpha(css("--up"), 0.9) : alpha(css("--edge"), x.best === "guessed" ? 0.35 : 0.6);
+    const ec = st ? alpha(css(DIFF[st]), st === "unchanged" ? 0.25 : 0.6) : x.recent ? lime : alpha(css("--edge"), x.best === "guessed" ? 0.35 : 0.6);
     if (addEdge(key, a, b, { size: bundleWidth(x.w, lineW), color: ec, dotted: x.best !== "exact", dashed: st === "removed", recent: x.recent, count: x.count, ga, gb })) pairs.add(`${ga}>${gb}`);
   });
   // hovering a node lights the bundles it stands behind: node id -> bundle line keys, O(links bundled)
