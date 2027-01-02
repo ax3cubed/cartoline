@@ -272,6 +272,22 @@ fn go_python_and_php_imports() {
         specs("A.java", "import a.B;\nclass A {}\n"),
         [(s(":a.B"), Java)]
     );
+    assert_eq!(
+        specs(
+            "src/App/Program.cs",
+            "global using System;\nusing Acme.Billing.Invoices;\nusing static Acme.Util.Strings;\n\
+             using L = System.Collections.Generic.List<int>;\nusing G = global::Acme.Gen;\n\
+             namespace Acme.App { using Acme.Data; class P { void M() { using (var x = Open()) {} } } }\n"
+        ),
+        [
+            (s("Acme.Billing.Invoices"), CsUsing),
+            (s("Acme.Data"), CsUsing),
+            (s("Acme.Gen"), CsUsing),
+            (s("System"), CsUsing),
+            (s("System.Collections.Generic.List"), CsUsing),
+            (s("static:Acme.Util.Strings"), CsUsing),
+        ]
+    );
 }
 
 #[test]
@@ -344,8 +360,8 @@ proptest! {
     /// The fuzz targets of IDX-23's extractors: no input panics them, and the same bytes give the
     /// same facts.
     #[test]
-    fn language_extractors_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048), which in 0usize..12) {
-        let path = ["a.go", "a.py", "a.php", "go.mod", "go.work", "pyproject.toml", "setup.cfg", "composer.json", "a.rs", "Cargo.toml", "A.java", "pom.xml"][which];
+    fn language_extractors_never_panic(bytes in proptest::collection::vec(any::<u8>(), 0..2048), which in 0usize..14) {
+        let path = ["a.go", "a.py", "a.php", "go.mod", "go.work", "pyproject.toml", "setup.cfg", "composer.json", "a.rs", "Cargo.toml", "A.java", "pom.xml", "a.cs", "a.csproj"][which];
         let (e, k) = extractor_for(path).unwrap();
         let a = e.extract(k, &bytes).encode();
         prop_assert_eq!(&a, &e.extract(k, &bytes).encode());
@@ -353,7 +369,7 @@ proptest! {
 
     #[test]
     fn import_like_go_python_php_never_panic(src in r#"(import|from|use|require|include|\\|\(|\)|'|"|;| |\n|\.|a|__DIR__|<\?php|\{|\}|,|as|\*)*"#) {
-        for path in ["a.go", "a.py", "a.php", "a.rs", "A.java"] {
+        for path in ["a.go", "a.py", "a.php", "a.rs", "A.java", "a.cs"] {
             let (e, k) = extractor_for(path).unwrap();
             let _ = e.extract(k, src.as_bytes());
         }

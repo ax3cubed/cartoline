@@ -680,3 +680,42 @@ fn java_classes_packages_and_modules() {
     .collect();
     assert_eq!(links_of(&c), want);
 }
+
+#[test]
+fn csharp_namespaces_map_to_project_folders() {
+    let c = [
+        put(
+            "src/Acme.Billing/Acme.Billing.csproj",
+            "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>",
+        ),
+        put(
+            "src/Acme.Billing/Invoices/Invoice.cs",
+            "namespace Acme.Billing.Invoices;\n",
+        ),
+        put(
+            "src/Acme.Billing/Util/Strings.cs",
+            "namespace Acme.Billing.Util;\n",
+        ),
+        put(
+            "src/Web/Web.csproj",
+            "<Project><PropertyGroup><RootNamespace>Acme.Web</RootNamespace></PropertyGroup></Project>",
+        ),
+        put(
+            "src/Web/Program.cs",
+            "using System.Text;\nusing Acme.Billing.Invoices;\nusing static Acme.Billing.Util.Strings;\n\
+             using Acme.Billing.Flat;\nusing Newtonsoft.Json;\n",
+        ),
+    ];
+    let want: BTreeSet<Link> = [
+        imp("src/Web/Program.cs", "src/Acme.Billing/Invoices/"),
+        imp("src/Web/Program.cs", "src/Acme.Billing/Util/Strings.cs"),
+        (
+            LinkKind::Package,
+            "src/Web/Program.cs".into(),
+            "src/Acme.Billing/Acme.Billing.csproj".into(),
+        ),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(links_of(&c), want);
+}
