@@ -67,7 +67,12 @@
 .lm-side figcaption { position: absolute; top: 10px; left: 12px; z-index: 1; padding: 2px 10px; border-radius: 999px; background: var(--slab); color: var(--text); font-size: 0.75rem; font-weight: 600; pointer-events: none; }
 .lm-gl { flex: 1; min-width: 0; position: relative; }
 .lm-gl-stage { position: absolute; inset: 0; }
+/* The focus view over the WebGL map: opaque and taking every pointer and wheel, while the canvas under it stays
+   mounted at full size (sigma throws on a zero-size box), so Back returns to the same camera. */
+.lm-one, .lm-side { position: relative; }
+.lm-one > .lm-gl-focus, .lm-side > .lm-gl-focus { position: absolute; inset: 0; z-index: 2; display: flex; background: var(--canvas); pointer-events: auto; }
 .lm-gl-zoom { position: absolute; right: 12px; bottom: 10px; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none; }
+.lm-gl-hidden:not(:empty) { margin-right: 12px; }
 .lm-lost { position: absolute; left: 16px; bottom: 12px; margin: 0; padding: 6px 12px; border-radius: 8px; background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-text); font-size: 0.8125rem; }
 /* FE-09: the timeline under the map, and compare. */
 .lm-time { flex: none; height: 132px; display: grid; }

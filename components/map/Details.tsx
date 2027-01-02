@@ -4,7 +4,7 @@
 // slice (each opens the link inspector at file level), "Trace on the map" (…/reach), owners, renames and rewrites
 // (G10) and symbols (G11). Names, paths and owners come from the repo: text only.
 import { forwardRef, useState } from "react";
-import { FileCode, Route } from "lucide-react";
+import { FileCode, Orbit, Route } from "lucide-react";
 import type { FileVersion, GraphSlice, NodeDetail } from "@/lib/api";
 import { nodeRoute, useWsRead } from "@/lib/api/live";
 import { usePaged } from "@/lib/api/paged";
@@ -26,6 +26,8 @@ export interface DetailsProps {
   onPick: (i: number) => void;
   onOpenId: (nodeId: string) => void;
   onTrace: (nodeId: string) => void;
+  /** Opens the node's focus view: the keyboard's way in on the WebGL map, whose canvas takes no focus. */
+  onFocusView?: (nodeId: string) => void;
   onJump: (sha: string) => void;
   onClose: () => void;
   /** Open a file's code in the overlay (SRV-08). */
@@ -36,7 +38,7 @@ export interface DetailsProps {
   onView?: (nodeId: string, sha: string) => void;
 }
 
-const Details = forwardRef<HTMLElement, DetailsProps>(function Details({ ws, at, s, i, name, dateOf, onPick, onOpenId, onTrace, onJump, onClose, onCode, onDiff, onView }, ref) {
+const Details = forwardRef<HTMLElement, DetailsProps>(function Details({ ws, at, s, i, name, dateOf, onPick, onOpenId, onTrace, onFocusView, onJump, onClose, onCode, onDiff, onView }, ref) {
   const id = s.nodes.id[i];
   const kind = s.nodes.kind[i];
   const [link, setLink] = useState<{ id: string; of: string } | null>(null);
@@ -76,6 +78,7 @@ const Details = forwardRef<HTMLElement, DetailsProps>(function Details({ ws, at,
           <List title={file ? "Imported by" : "Used by"} ids={links.in} s={s} onPick={onPick} why={file ? (j) => setLink({ id: linkOf(j, i), of: id }) : undefined} />
           <div className="lm-actions">
             {file && onCode && <button type="button" className="btn" onClick={() => onCode(id)}><FileCode size={14} aria-hidden /> View code</button>}
+            {onFocusView && <button type="button" className="btn" onClick={() => onFocusView(id)}><Orbit size={14} aria-hidden /> Open focus view</button>}
             <button type="button" className="btn" onClick={() => onTrace(id)}><Route size={14} aria-hidden /> Trace on the map</button>
             <button type="button" className="btn" onClick={onClose}>Close</button>
           </div>

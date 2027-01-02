@@ -18,6 +18,20 @@ export const levelFor = (ratio: number): Level => {
   return z < 60 ? "service" : z <= 140 ? "module" : "file";
 };
 
+/**
+ * `levelFor` with hysteresis, for a camera that moves: the level changes only once the zoom is `band` past a mark
+ * (60% or 140%), so a camera resting on a mark never swaps graphs back and forth. Away from the marks it is
+ * `levelFor`. O(1).
+ */
+export const levelAfter = (ratio: number, prev: Level, band = 0.06): Level => {
+  const want = levelFor(ratio);
+  if (want === prev) return prev;
+  const z = zoomOf(ratio);
+  if (prev === "service") return z >= 60 * (1 + band) ? want : prev;
+  if (prev === "file") return z <= 140 * (1 - band) ? want : prev;
+  return z < 60 * (1 - band) || z > 140 * (1 + band) ? want : prev;
+};
+
 /** Width of a bundle of `count` links: proportional to its square root (DESIGN.md link encoding). */
 export const bundleWidth = (count: number, unit = 1) => unit * Math.sqrt(Math.max(1, count));
 

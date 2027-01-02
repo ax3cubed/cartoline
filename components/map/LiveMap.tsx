@@ -7,9 +7,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKey, type ReactNode } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { ArrowLeftRight, ChevronLeft, Copy, Flag, ListFilter, LogIn, LogOut, MessageSquare, MonitorOff, Orbit, PanelRight, Route, SearchX, Star, StarOff, TriangleAlert, X } from "lucide-react";
 import type { Answer } from "@/lib/ask";
-import type { GraphSlice, Reach } from "@/lib/api";
+import type { GraphSlice, Reach, SearchResult } from "@/lib/api";
 import { get } from "@/lib/api/client";
 import { bump } from "@/lib/api/cache";
 import { useCommits, useGraph, useMode, useServices, useStructure, useWorkspaces, wsRoute } from "@/lib/api/live";
@@ -37,7 +38,7 @@ import { adaptiveAlt, ontologyAlt } from "./glModes";
 import { goneLinks, recentLinks, seqClock, windowStart } from "./recent";
 import { compare, hasLayout, layout as levelLayout, owners, rollUp, type Compared, type DiffState, type Level } from "./levels";
 import { degrees, shown } from "./table";
-import type { GLLevel } from "./WebGLMap";
+import type { GLHover, GLLevel } from "./WebGLMap";
 import { assign, tintCss, type ServiceInfo } from "./domains";
 import { buildModel, bundle, descendants, fanIn, HIDDEN_BELOW, linkCounts, shortName, viewAt, type Depth, type MEdge, type Model } from "./graphModel";
 import { fromPlane, networkLayout, ontologyLayout } from "./graphLayout";
@@ -124,7 +125,8 @@ function LiveMap() {
   const [pins, setPins] = useState<Set<string>>(new Set());
   const [menu, setMenu] = useState<MenuReq | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
-  const [glHover, setGlHover] = useState<{ kind: "node" | "edge"; id: string; level: Level; x: number; y: number } | null>(null);
+  const [glHover, setGlHover] = useState<GLHover | null>(null);
+  const router = useRouter();
   const [glLink, setGlLink] = useState<string | null>(null);
   const [askQ, setAskQ] = useState<string | undefined>(undefined);
 
@@ -404,7 +406,9 @@ function LiveMap() {
     return rollUp(fileSlice, structure, sel.level, owners(fileSlice, structure));
   }, [gl, structure, fileSlice, sel]);
   const selSlice = gl ? glLevels?.[selLevel].slice : sel && sel.level !== "file" ? rolled ?? undefined : fileSlice;
-  const selIdx = sel && selSlice ? selSlice.nodes.id.indexOf(sel.id) : -1;
+  // id -> index, once per slice: a render reads it in O(1) instead of scanning 20k ids
+  const selIndex = useMemo(() => (selSlice ? new Map(selSlice.nodes.id.map((id, i) => [id, i] as const)) : null), [selSlice]);
+  const selIdx = sel && selIndex ? selIndex.get(sel.id) ?? -1 : -1;
   const selI = selIdx >= 0 ? selIdx : null;
   const select = (i: number | null, level: Level = gl ? glLevel : "file") => {
     const sl = gl ? glLevels?.[level].slice : level === "file" ? fileSlice : selSlice;
@@ -418,14 +422,36 @@ function LiveMap() {
     setEdge(null);
     setSelKey({ level: lv, id });
     setFocusTick((k) => k + 1);
-    if (opts.fly !== false) setFly((k) => k + 1); // a click on the map never moves the camera under the pointer
+    // a click on the map never moves the camera under the pointer; nor does anything while the focus view covers the
+    // WebGL canvas, so Back returns to the camera the person left
+    if (opts.fly !== false && !(gl && focusId)) setFly((k) => k + 1);
     if (opts.details !== false) showSidebar("details");
   };
   const [fly, setFly] = useState(0);
-  const openFocus = (id: string) => {
-    if (gl) return selectId(id);
+  /** The focus (ego) view of a node: "Depends on" and "Used by". On the WebGL map it opens over the canvas. */
+  const openEgo = (id: string) => {
     selectId(id, { fly: false });
-    if (model?.byId.get(id)?.kind !== "workspace") setFocusId(id);
+    const x = model?.byId.get(id);
+    if (x && x.kind !== "workspace") setFocusId(id);
+  };
+  /** A pick from search, a pin or a #focus= link: the focus view on the SVG map; on WebGL, select and fly to it, unless
+   * the focus view is already open over the canvas, where it moves to the pick (a leaf click walks neighbours). */
+  const openFocus = (id: string) => (gl && !focusId ? selectId(id) : openEgo(id));
+  /** A search pick. A symbol's id names no map node: it opens the file that defines it, found by its path (and service,
+   * when two repositories share a path). O(files), once per pick. */
+  const pickFound = (h: SearchResult) => {
+    if (h.kind === "concept") return router.push("/concepts");
+    if (h.kind === "operation") return router.push("/contracts");
+    if (h.kind !== "symbol") return openFocus(h.id);
+    const fs = fileSlice?.nodes;
+    let hit: string | null = null;
+    if (fs) for (let i = 0; i < fs.id.length; i++) {
+      if (fs.kind[i] !== "file" || fs.name[i] !== h.path) continue;
+      hit = fs.id[i];
+      if (!h.service || model?.byId.get(hit)?.service === h.service) break;
+    }
+    if (hit) openFocus(hit);
+    else toast(`${h.path} isn't on the map at this date, so it was left out.`);
   };
   // a #focus= waits for the data it names
   useEffect(() => {
@@ -473,7 +499,7 @@ function LiveMap() {
   useAction("zoom", (h) => ctl.zoomBy?.(h.key === "+" ? 1.35 : 1 / 1.35));
   useAction("rail", toggleRail);
   useAction("pin", () => { if (sel) { const m = model?.byId.get(sel.id); toast(togglePin(sel.id) ? `Pinned ${m ? shortName(m) : sel.id}` : `Unpinned ${m ? shortName(m) : sel.id}`); } });
-  useAction("focus", () => { if (sel && !gl && !typing(document.activeElement)) openFocus(sel.id); });
+  useAction("focus", () => { if (sel && !typing(document.activeElement)) openEgo(sel.id); });
   const open = (i: number, from: HTMLElement) => { select(i); back$.current = from; requestAnimationFrame(() => panel.current?.focus()); };
 
   async function traceFrom(id: string) {
@@ -537,12 +563,15 @@ function LiveMap() {
     if (!id.startsWith(DOMAIN_PREFIX)) selectId(id);
   };
 
-  const nameOf = useCallback((id: string) => {
-    const i = fileSlice?.nodes.id.indexOf(id) ?? -1;
-    if (i >= 0) return fileSlice!.nodes.name[i];
-    return [...(structure?.services ?? []), ...(structure?.modules ?? [])].find((x) => x.id === id)?.name ?? id;
+  // id -> name, built once per slice so a hover's lookups are O(1)
+  const names = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const x of structure?.services ?? []) m.set(x.id, x.name);
+    for (const x of structure?.modules ?? []) m.set(x.id, x.name);
+    if (fileSlice) fileSlice.nodes.id.forEach((id, i) => m.set(id, fileSlice.nodes.name[i]));
+    return m;
   }, [fileSlice, structure]);
-  // O(files) a lookup: once per overlay file or slice, not once per map render
+  const nameOf = useCallback((id: string) => names.get(id) ?? id, [names]);
   const codeNode = codeT?.node;
   const codePath = useMemo(() => (codeNode ? nameOf(codeNode) : ""), [codeNode, nameOf]);
 
@@ -596,7 +625,7 @@ function LiveMap() {
       sub: x.kind === "service" ? "Service" : x.kind === "module" ? "Module" : x.kind === "file" ? "File" : "Workspace",
       items: [
         { label: isPinned ? "Unpin" : "Pin", icon: isPinned ? StarOff : Star, hint: "P", key: "p", hidden: ws0, run: () => toast(togglePin(x.id) ? `Pinned ${shortName(x)}` : `Unpinned ${shortName(x)}`) },
-        { label: "Open focus view", icon: Orbit, hidden: ws0 || focusId === x.id || gl, run: () => openFocus(x.id) },
+        { label: "Open focus view", icon: Orbit, hidden: ws0 || focusId === x.id, run: () => openEgo(x.id) },
         { label: "Show details", icon: PanelRight, run: () => selectId(x.id) },
         { label: "Ask about this", icon: MessageSquare, run: () => askAbout(x.id) },
         { label: "What breaks if this changes", icon: TriangleAlert, hidden: ws0, run: () => askAbout(x.id, `/impact @${shortName(x)} `) },
@@ -674,12 +703,17 @@ function LiveMap() {
         {!glLevels && <div className="lm-msg lm-over">Loading the map…</div>}
         {(side && cmp ? (["a", "b"] as const) : [null]).map((p) => (
           <WebGLMap key={p ?? "one"} levels={p && glDrawn ? onlySide(glDrawn, p === "a" ? "earlier" : "later") : glDrawn} L={glL} hue={hueOf} trace={traceSet}
-            mode={lm} alt={glAlt} dm={dm} group={group === "domain"} recentOn={recentOn}
-            sel={sel} onSelect={(x) => { if (x) selectId(x.id); else clearSel(); }} onLevel={setGlLevel} focus={focusTick} onLost={setLost} camera={camHolder} exporter={glExport} flyLevel={flyLevel}
+            mode={lm} alt={glAlt} dm={dm} group={group === "domain"} recentOn={recentOn} weak={weak}
+            // a click selects where the pointer is; only search, pins, links and the panels fly the camera
+            sel={sel} onSelect={(x) => { if (x) selectId(x.id, { fly: false }); else clearSel(); }} onLevel={setGlLevel} focus={fly} onLost={setLost} camera={camHolder} exporter={glExport} flyLevel={flyLevel}
+            ctl={p === "b" ? undefined : ctl} armed={!focusId} onOpen={(id) => openEgo(id)}
             onHover={setGlHover} onEdge={(id, lv) => { if (lv === "file") { setSelKey(null); setGlLink(id); showSidebar("details"); } }}
             onMenu={(id, _lv, pt) => openMenu({ type: "node", id }, pt, document.body)}
             onOpenGroup={(id) => selectId(id)} />
         ))}
+        {/* the focus view opens over the live canvas, which stays mounted (sigma cannot take a zero-size box), so
+            Back or Escape returns to the exact camera */}
+        {focusId && model?.byId.has(focusId) && fileSlice && layouts && <div className="lm-gl-focus">{pane(null, "")}</div>}
       </div>
     );
   } else if (!s) body = <MapOpening name={current?.name ?? ""} steps={opening} />;
@@ -703,6 +737,7 @@ function LiveMap() {
   ) : s && selSlice && selI !== null ? (
     <Details ref={panel} ws={ws} at={at} s={selSlice} i={selI} name={nameOf} dateOf={dateOf}
       onPick={(i) => select(i, selLevel)} onOpenId={(id) => selectId(id)} onTrace={(id) => void traceFrom(id)}
+      onFocusView={sel && focusId !== sel.id && model?.byId.has(sel.id) ? (id) => openEgo(id) : undefined}
       onJump={(h) => pickCommit(h)} onClose={() => { clearSel(); back$.current?.focus(); }}
       onCode={(id) => openCode({ kind: "code", node: id })}
       onDiff={(id, at2) => openCode({ kind: "diff", node: id, dsha: at2 })}
@@ -723,7 +758,7 @@ function LiveMap() {
 
   return (
     <div className="sh-frame">
-      <AppShell onPick={(id) => openFocus(id)} extra={
+      <AppShell onPick={(_id, _k, h) => pickFound(h)} extra={
         <details className="pins">
           <summary aria-label={`${pins.size} pinned`}><Star size={15} fill="var(--accent)" stroke="var(--accent)" aria-hidden /> {pins.size}<span className="pins-word"> pinned</span></summary>
           <div className="pins-menu">
@@ -827,8 +862,8 @@ function LiveMap() {
                   <button type="button" className="btn primary" onClick={resetFilters}>Apply fixes</button>
                 </div>
               )}
-              {!gl && show === "map" && model && !g.error && <Legend compare={!!cmp} recent={recentOn} weak={weak} weakCount={weakCount} onWeak={setWeak} dm={dm} />}
-              {gl && glHover && glLevels && <GLCard h={glHover} levels={glLevels} />}
+              {show === "map" && model && !g.error && <Legend compare={!!cmp} recent={recentOn} weak={weak} weakCount={weakCount} onWeak={setWeak} dm={dm} />}
+              {gl && glHover && glLevels && <GLCard h={glHover} levels={glLevels} name={nameOf} />}
               {lost && show === "map" && <p className="lm-lost" role="status">The graphics context was lost, so the map shows as a table until it comes back.</p>}
               {ws && codeT && (
                 <CodeOverlay ws={ws} target={codeT} path={codePath} at={at} sha={sha} onChange={openCode} onJump={jumpTo} />
@@ -852,19 +887,42 @@ function LiveMap() {
   );
 }
 
+/** A slice's id -> index and weighted in and out counts, built once per slice: a hover card reads them in O(1) instead
+ * of scanning 100k links on every pointer move. */
+const degCache = new WeakMap<GraphSlice, { at: Map<string, number>; into: Float64Array; out: Float64Array }>();
+function degOf(s: GraphSlice) {
+  let d = degCache.get(s);
+  if (!d) {
+    const N = s.nodes.id.length, into = new Float64Array(N), out = new Float64Array(N);
+    for (let j = 0; j < s.links.from.length; j++) { into[s.links.to[j]] += s.links.weight[j]; out[s.links.from[j]] += s.links.weight[j]; }
+    d = { at: new Map(s.nodes.id.map((id, i) => [id, i] as const)), into, out };
+    degCache.set(s, d);
+  }
+  return d;
+}
+
 /** Beyond labels, on the WebGL map: what the node or the line under the pointer is (board 03's hover card). */
-function GLCard({ h, levels }: { h: { kind: "node" | "edge"; id: string; level: Level; x: number; y: number }; levels: Record<Level, GLLevel> }) {
+function GLCard({ h, levels, name }: { h: GLHover; levels: Record<Level, GLLevel>; name: (id: string) => string }) {
   const s = levels[h.level].slice;
   const style = { position: "fixed" as const, left: Math.min(h.x + 14, window.innerWidth - 220), top: Math.min(h.y + 14, window.innerHeight - 120) };
+  // a bundle: the links between two groups, drawn as one line until the camera zooms past its split
+  if (h.bundle) {
+    return (
+      <div className="mm-card" style={style} role="tooltip">
+        <b>{n(h.bundle.count, "link")} between {name(h.bundle.a).split("/").pop()} and {name(h.bundle.b).split("/").pop()}</b>
+        <span>{h.bundle.over ? "Over the map's line budget. Hover a node to see its neighbours." : h.id.startsWith("lod:") ? <><i>Click</i> or zoom in to see each link.</> : "Grouped by domain."}</span>
+      </div>
+    );
+  }
   if (h.kind === "node") {
-    const i = s.nodes.id.indexOf(h.id);
+    const d = degOf(s), i = d.at.get(h.id) ?? -1;
     if (i < 0) return null;
-    let into = 0, out = 0;
-    s.links.to.forEach((to, j) => { if (to === i) into += s.links.weight[j]; if (s.links.from[j] === i) out += s.links.weight[j]; });
+    const into = d.into[i], out = d.out[i];
     return (
       <div className="mm-card" style={style} role="tooltip">
         <b>{s.nodes.name[i]}</b>
         <span>{s.nodes.kind[i]} · {n(into, "link")} in, {out} out</span>
+        {h.lit && <span>Lighting {fmtNum(h.lit.shown)} of its {n(h.lit.total, "link")}.</span>}
         <span><i>Click</i> to select. <i>Right-click</i> for more.</span>
       </div>
     );

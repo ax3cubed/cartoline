@@ -28,7 +28,7 @@ const Hit = ({ text, q }: { text: string; q: string }) => {
  * Board G05: grouped results with kind scopes, keyboard navigation and recent picks.
  * Open with open={true}; the shell opens it on Cmd/Ctrl+K. onPick gets a node id (or concept / operation id).
  */
-export default function SearchPalette({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick?: (id: string, kind: string) => void }) {
+export default function SearchPalette({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick?: (id: string, kind: string, hit: SearchResult) => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const path = usePath();
@@ -64,7 +64,7 @@ export default function SearchPalette({ open, onClose, onPick }: { open: boolean
 
   const pick = (h: SearchResult) => {
     try { localStorage.setItem(KEY, JSON.stringify([h.id, ...loadRecent().filter((r) => r !== h.id)].slice(0, 5))); } catch { /* storage can be blocked */ }
-    onPick?.(h.id, h.kind);
+    onPick?.(h.id, h.kind, h);
     onClose();
   };
   /** Hands the question to the map's Ask as /#ask=<question>. On the map itself only the hash changes. */
