@@ -724,6 +724,13 @@ function HoverCard({ card, model: m, dm, edges, fan, nameOf, bounds }: { card: C
 // ---------- focus (ego) view ----------
 
 const FOCUS_BASE: Box = { x: -560, y: -330, w: 1120, h: 660 };
+/** Each column of the focus view shows at most this many neighbours, the most-linked first; the rest are counted. */
+const MAX_LEAVES = 40;
+/** A column's neighbours: most links first, then by id; cut at MAX_LEAVES, with how many were left out. */
+function column(items: (readonly [string, MEdge])[]) {
+  const sorted = [...items].sort((a, b) => b[1].count - a[1].count || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  return { shown: sorted.slice(0, MAX_LEAVES), more: Math.max(0, sorted.length - MAX_LEAVES) };
+}
 
 function FocusMap(p: ModeMapProps & { focusId: string }) {
   const { model: m, slice: s, dm, focusId } = p;
@@ -735,8 +742,12 @@ function FocusMap(p: ModeMapProps & { focusId: string }) {
   // a node's neighbours are its links at its own level: file links for a file, module links for a module
   const depth = Math.max(1, RANK[node.kind]) as Depth;
   const view = useMemo(() => viewAt(m, s, { depth, kind: p.kind, weak: p.weak, diff: p.diff, only: p.only }), [m, s, depth, p.kind, p.weak, p.diff, p.only]);
-  const left = view.edges.filter((e) => e.from === focusId).map((e) => [e.to, e] as const);
-  const right = view.edges.filter((e) => e.to === focusId).map((e) => [e.from, e] as const);
+  // one pass over the view's lines, once per view: a hub's thousand neighbours become 40 leaves and a count
+  const { left, right } = useMemo(() => {
+    const l: (readonly [string, MEdge])[] = [], r: (readonly [string, MEdge])[] = [];
+    for (const e of view.edges) { if (e.from === focusId) l.push([e.to, e]); else if (e.to === focusId) r.push([e.from, e]); }
+    return { left: column(l), right: column(r) };
+  }, [view, focusId]);
   const [card, setCard] = useState<Card | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const size = useSize(wrap);
@@ -762,7 +773,7 @@ function FocusMap(p: ModeMapProps & { focusId: string }) {
   };
   const nameOf = (id: string) => { const n = m.byId.get(id); return n ? shortName(n) : id; };
 
-  const column = (items: (readonly [string, MEdge])[], side: -1 | 1) => items.map(([id, e], i) => {
+  const leaves = (items: (readonly [string, MEdge])[], side: -1 | 1) => items.map(([id, e], i) => {
     const other = m.byId.get(id)!;
     const pt = place(i, items.length, side);
     const hot = hover === id || (p.highlight?.has(id) ?? false);
@@ -817,10 +828,12 @@ function FocusMap(p: ModeMapProps & { focusId: string }) {
         <ellipse className="orbit" rx="330" ry="270" />
         <text className="col-head" x="-330" y="-296" textAnchor="middle">Depends on</text>
         <text className="col-head" x="330" y="-296" textAnchor="middle">Used by</text>
-        {left.length === 0 && <text className="col-empty" x="-330" y="4" textAnchor="middle">No outgoing links at this date</text>}
-        {right.length === 0 && <text className="col-empty" x="330" y="4" textAnchor="middle">Nothing depends on this yet</text>}
-        {column(left, -1)}
-        {column(right, 1)}
+        {left.shown.length === 0 && <text className="col-empty" x="-330" y="4" textAnchor="middle">No outgoing links at this date</text>}
+        {right.shown.length === 0 && <text className="col-empty" x="330" y="4" textAnchor="middle">Nothing depends on this yet</text>}
+        {leaves(left.shown, -1)}
+        {leaves(right.shown, 1)}
+        {left.more > 0 && <text className="col-empty" x="-330" y="300" textAnchor="middle">+{left.more} more</text>}
+        {right.more > 0 && <text className="col-empty" x="330" y="300" textAnchor="middle">+{right.more} more</text>}
         <circle className="halo" r="120" />
         <circle className="core" r="46" />
         {p.pinned.has(focusId) && <path className="map-pin-star" d={star(34, -34, 9)}><title>Pinned</title></path>}
