@@ -195,7 +195,7 @@ fn fill(path: &str, ids: &[String], n: usize) -> String {
         .replace("{row}", "0");
     if p.ends_with("/search") {
         format!("{p}?q=e")
-    } else if p.ends_with("/source") {
+    } else if p.ends_with("/source") || p.ends_with("/diff") {
         format!("{p}?node={id}")
     } else {
         p

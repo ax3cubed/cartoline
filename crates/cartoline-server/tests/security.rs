@@ -22,6 +22,8 @@ const API: &[&str] = &[
     "/api/v1/w/{ws}/nodes/workspace/neighbors",
     "/api/v1/w/{ws}/links/l1",
     "/api/v1/w/{ws}/source?node=n1",
+    "/api/v1/w/{ws}/diff?node=n1",
+    "/api/v1/w/{ws}/nodes/n1/versions",
     "/api/v1/w/{ws}/search?q=a",
     "/api/v1/w/{ws}/commits",
     "/api/v1/w/{ws}/timeline/density",

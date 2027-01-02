@@ -38,6 +38,15 @@ pub(crate) fn router() -> Router<Arc<App>> {
         )
         .route("/api/v1/w/{ws}/links/{id}", get(link))
         .route("/api/v1/w/{ws}/source", get(source))
+        .route("/api/v1/w/{ws}/diff", get(crate::diff::diff))
+        .route(
+            "/api/v1/w/{ws}/commits/{sha}/files",
+            get(crate::diff::commit_files),
+        )
+        .route(
+            "/api/v1/w/{ws}/nodes/{id}/versions",
+            get(crate::diff::versions),
+        )
         .route("/api/v1/w/{ws}/search", get(search))
         .route("/api/v1/w/{ws}/commits", get(commits))
         .route("/api/v1/w/{ws}/commits/{sha}", get(commit))
@@ -595,11 +604,7 @@ async fn agents_install(State(app): State<Arc<App>>, bytes: Bytes) -> Response {
 
 // ---------------------------------------------------------------- /source
 
-/// The most a `/source` answer holds.
-const MAX_LINES: usize = 400;
-const MAX_BYTES: usize = 64 * 1024;
-/// The biggest blob read at all (the indexer's parse cap, B7).
-const MAX_BLOB: u64 = 1 << 20;
+use crate::blobs::{BlobError, Kind, MAX_LINES, SOURCE_MAX_BLOB};
 
 #[derive(Deserialize)]
 struct SourceParams {
@@ -608,7 +613,7 @@ struct SourceParams {
     lines: Option<String>,
 }
 
-/// `lines=a-b` (1-based, inclusive) or `lines=a`; the whole blob by default.
+/// `lines=a-b` (1-based, inclusive) or `lines=a`; the first page (1-400) by default.
 fn line_range(s: Option<&str>) -> Result<(usize, usize), QueryError> {
     let bad = || QueryError::BadRequest {
         what: "lines is malformed".into(),
@@ -616,7 +621,7 @@ fn line_range(s: Option<&str>) -> Result<(usize, usize), QueryError> {
         action: "for example lines=10-40".into(),
     };
     let Some(s) = s.filter(|s| !s.is_empty()) else {
-        return Ok((1, usize::MAX));
+        return Ok((1, MAX_LINES));
     };
     let (a, b) = s.split_once('-').unwrap_or((s, s));
     let (a, b): (usize, usize) = (
@@ -629,8 +634,11 @@ fn line_range(s: Option<&str>) -> Result<(usize, usize), QueryError> {
     Ok((a, b))
 }
 
-/// `GET …/source?node=&commit=&lines=`: text/plain with nosniff, at most 400 lines and 64 KB.
-/// Binary and LFS blobs are refused.
+/// `GET …/source?node=&commit=&lines=`: text/plain with nosniff, at most 400 lines and 64 KB, a
+/// window of a blob up to 8 MB. The headers say which lines were sent (`cartoline-lines`, `0-0`
+/// past the end), how many the file has (`cartoline-total-lines`) and why the answer stopped short
+/// (`cartoline-truncated`: `lines`, `bytes`, or `line` for one line over 64 KB, cut). Binary and
+/// LFS blobs are refused; `/diff` answers them with a status instead.
 async fn source(
     State(app): State<Arc<App>>,
     Path(ws): Path<String>,
@@ -652,8 +660,9 @@ async fn source(
         Ok(c) => c,
         Err(e) => return e,
     };
-    let done = tokio::task::spawn_blocking(move || -> Result<String, QueryError> {
+    let done = tokio::task::spawn_blocking(move || {
         let store = app.store(&ws)?;
+        // The snapshot is let go before any git read, so a slow read never holds a connection.
         let (repo, blob) = {
             let snap = store.snapshot(cartoline_query::Limits::default())?;
             snap.source_blob(&node, &commit)?
@@ -665,47 +674,36 @@ async fn source(
         };
         let oid =
             cartoline_git::ObjectId::try_from(blob.as_slice()).map_err(|_| QueryError::Internal)?;
-        let repo = cartoline_git::Repo::open(&repo).map_err(|e| {
-            tracing::warn!(error = %e, "the repo behind an index can't be opened");
-            QueryError::Unavailable {
-                why: "the repository this file came from can't be opened".into(),
-                action: "check that the repo is still on disk, then run cartoline doctor".into(),
-            }
-        })?;
-        let bytes = cartoline_git::read_blob(&repo.local(), oid, MAX_BLOB).map_err(|_| {
-            refused(
-                "the file is too large to show",
-                "files over 1 MB aren't read",
-            )
-        })?;
-        if bytes.starts_with(b"version https://git-lfs.github.com/spec/") {
-            return Err(refused(
+        let blob = app
+            .code
+            .blob(&repo, oid, SOURCE_MAX_BLOB)
+            .map_err(|e| match e {
+                BlobError::TooLarge => refused(
+                    "the file is too large to show",
+                    "files over 8 MB aren't read",
+                ),
+                BlobError::Git(e) => {
+                    tracing::warn!(error = %e, "the repo behind an index can't be read");
+                    QueryError::Unavailable {
+                        why: "the repository this file came from can't be opened".into(),
+                        action: "check that the repo is still on disk, then run cartoline doctor"
+                            .into(),
+                    }
+                }
+            })?;
+        match blob.kind {
+            Kind::Lfs => Err(refused(
                 "the file is stored in Git LFS",
                 "LFS pointers aren't read",
-            ));
+            )),
+            Kind::Binary => Err(refused("the file is binary", "only text is shown")),
+            Kind::Text => Ok(blob.page(lines.0, lines.1)),
         }
-        if bytes.iter().take(8000).any(|&b| b == 0) {
-            return Err(refused("the file is binary", "only text is shown"));
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        let (a, b) = lines;
-        let mut out = String::new();
-        for line in text
-            .split_inclusive('\n')
-            .skip(a - 1)
-            .take((b - a).saturating_add(1).min(MAX_LINES))
-        {
-            if out.len() + line.len() > MAX_BYTES {
-                break;
-            }
-            out.push_str(line);
-        }
-        Ok(out)
     })
     .await;
     match done {
-        Ok(Ok(text)) => {
-            let mut res = Response::new(Body::from(text));
+        Ok(Ok(page)) => {
+            let mut res = Response::new(Body::from(page.text));
             *res.status_mut() = StatusCode::OK;
             let h = res.headers_mut();
             h.insert(
@@ -716,6 +714,14 @@ async fn source(
                 header::X_CONTENT_TYPE_OPTIONS,
                 HeaderValue::from_static("nosniff"),
             );
+            let (a, b) = page.window.unwrap_or((0, 0));
+            if let Ok(v) = HeaderValue::from_str(&format!("{a}-{b}")) {
+                h.insert("cartoline-lines", v);
+            }
+            h.insert("cartoline-total-lines", HeaderValue::from(page.total));
+            if let Some(t) = page.truncated {
+                h.insert("cartoline-truncated", HeaderValue::from_static(t.as_str()));
+            }
             res
         }
         Ok(Err(e)) => bad(e),
@@ -912,7 +918,7 @@ mod tests {
 
     #[test]
     fn line_ranges_parse_and_refuse_nonsense() {
-        assert_eq!(line_range(None).unwrap(), (1, usize::MAX));
+        assert_eq!(line_range(None).unwrap(), (1, MAX_LINES));
         assert_eq!(line_range(Some("7")).unwrap(), (7, 7));
         assert_eq!(line_range(Some("10-40")).unwrap(), (10, 40));
         for bad in ["0", "5-2", "a-b", "-", "1-", "../etc/passwd", "1;2"] {

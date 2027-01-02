@@ -35,6 +35,8 @@ pub struct App {
     pub(crate) slots: Arc<Semaphore>,
     pub(crate) ask: crate::ask::runs::Runs,
     pub(crate) keys: crate::ai::keys::KeyStore,
+    /// The code viewer's repo handles, blob cache and git read slots (`/source`, `/diff`).
+    pub(crate) code: crate::blobs::Code,
     stores: Mutex<HashMap<String, Arc<Store>>>,
 }
 
@@ -70,6 +72,7 @@ impl App {
             slots: Arc::new(Semaphore::new(CONCURRENCY)),
             ask: crate::ask::runs::Runs::default(),
             keys,
+            code: crate::blobs::Code::default(),
             stores: Mutex::new(HashMap::new()),
         }
     }

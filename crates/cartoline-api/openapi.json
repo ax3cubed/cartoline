@@ -461,6 +461,48 @@
         ],
         "type": "string"
       },
+      "ChangedFile": {
+        "description": "`GET …/commits/{sha}/files`: one file the commit changed, binary and moved files included.\n`added` and `removed` are the stored hunks' line counts, null when none are stored (binary, over\n1 MB, an exact move, or indexed before hunks were kept).",
+        "properties": {
+          "added": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "change": {
+            "$ref": "#/components/schemas/FileChange"
+          },
+          "file": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "old_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "removed": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "file",
+          "path",
+          "change"
+        ],
+        "type": "object"
+      },
       "Citation": {
         "properties": {
           "checked": {
@@ -535,6 +577,105 @@
         },
         "required": [
           "state"
+        ],
+        "type": "object"
+      },
+      "CodeDiff": {
+        "description": "`GET …/diff`: a file at a commit against its first parent, or against `base`. At most 5,000\nlines and 256 KB an answer; `next_cursor` asks for the next groups.",
+        "properties": {
+          "added": {
+            "description": "Lines added and removed over the whole diff, not only this page.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "file": {
+            "$ref": "#/components/schemas/NodeId"
+          },
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/DiffHunk"
+            },
+            "type": "array"
+          },
+          "last_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CommitRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For `unchanged`: the commit the file last changed at, up to this one."
+          },
+          "new": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiffSide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "new_total": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiffSide"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "old_total": {
+            "description": "Line counts of each side, when its text was read.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "removed": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "similarity": {
+            "description": "Percent, for a move with an edit.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/DiffStatus"
+          }
+        },
+        "required": [
+          "file",
+          "status",
+          "added",
+          "removed",
+          "hunks"
         ],
         "type": "object"
       },
@@ -1705,6 +1846,89 @@
         ],
         "type": "object"
       },
+      "DiffHunk": {
+        "description": "One group of changes with its context, as `git diff` prints it: `@@ -old_start,old_len\n+new_start,new_len @@`, then each line with a ' ', '+' or '-' prefix.",
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "long_line": {
+            "description": "A line over 4 KB was cut.",
+            "type": "boolean"
+          },
+          "new_len": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "new_start": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "old_len": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "old_start": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "description": "The group alone is over the answer's cap, so its lines stop early: open the file for the\nrest.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "old_start",
+          "old_len",
+          "new_start",
+          "new_len",
+          "lines",
+          "long_line",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "DiffSide": {
+        "description": "One side of a file diff: the path the file had, the commit that version came in with, and the\nblob id (hex). Page its text with `…/source?node=<file>&commit=<commit.sha>`.",
+        "properties": {
+          "blob": {
+            "type": "string"
+          },
+          "commit": {
+            "$ref": "#/components/schemas/CommitRef"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "commit",
+          "blob"
+        ],
+        "type": "object"
+      },
+      "DiffStatus": {
+        "description": "What a file diff is. `binary`, `lfs` and `too_large` come with no hunks (`/diff` answers them\nwith 200, so a commit's file list can say so); `unchanged` means the file didn't change at that\ncommit, and `last_change` says where it last did.",
+        "enum": [
+          "added",
+          "deleted",
+          "modified",
+          "renamed",
+          "unchanged",
+          "binary",
+          "lfs",
+          "too_large"
+        ],
+        "type": "string"
+      },
       "DiscoverRequest": {
         "additionalProperties": false,
         "properties": {
@@ -2319,10 +2543,12 @@
         "type": "object"
       },
       "FileChange": {
+        "description": "How a commit changed a file. `renamed` (moved, with or without an edit) comes from\n`…/commits/{sha}/files` and `…/nodes/{id}/versions` only.",
         "enum": [
           "added",
           "modified",
-          "deleted"
+          "deleted",
+          "renamed"
         ],
         "type": "string"
       },
@@ -2423,6 +2649,48 @@
           "status",
           "hunks",
           "symbols"
+        ],
+        "type": "object"
+      },
+      "FileVersion": {
+        "description": "`GET …/nodes/{id}/versions`: one commit that changed a file, newest first.",
+        "properties": {
+          "added": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "change": {
+            "$ref": "#/components/schemas/FileChange"
+          },
+          "commit": {
+            "$ref": "#/components/schemas/Commit"
+          },
+          "old_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "removed": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "commit",
+          "path",
+          "change"
         ],
         "type": "object"
       },
@@ -9241,6 +9509,115 @@
         "x-cartoline-kind": "read"
       }
     },
+    "/api/v1/w/{ws}/commits/{sha}/files": {
+      "get": {
+        "operationId": "getWsCommitsShaFiles",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/ChangedFile"
+                      },
+                      "type": "array"
+                    },
+                    "generation": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "schema": {
+                      "const": 1,
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "generation",
+                    "data",
+                    "next_cursor",
+                    "truncated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cartoline-Generation": {
+                "$ref": "#/components/headers/Cartoline-Generation"
+              },
+              "Cartoline-State": {
+                "$ref": "#/components/headers/Cartoline-State"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Files a commit changed, binary and moved ones too, 200 a page at most",
+        "tags": [
+          "SRV-10"
+        ],
+        "x-cartoline-kind": "read"
+      }
+    },
     "/api/v1/w/{ws}/commits/{sha}/impact": {
       "get": {
         "operationId": "getWsCommitsShaImpact",
@@ -11047,6 +11424,128 @@
         "summary": "Unresolved references behind a row",
         "tags": [
           "SRV-12"
+        ],
+        "x-cartoline-kind": "read"
+      }
+    },
+    "/api/v1/w/{ws}/diff": {
+      "get": {
+        "operationId": "getWsDiff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "node",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "commit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "base",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "context",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CodeDiff"
+                    },
+                    "generation": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "schema": {
+                      "const": 1,
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "generation",
+                    "data",
+                    "next_cursor",
+                    "truncated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cartoline-Generation": {
+                "$ref": "#/components/headers/Cartoline-Generation"
+              },
+              "Cartoline-State": {
+                "$ref": "#/components/headers/Cartoline-State"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "A file at a commit against its first parent or base, as unified hunks; binary, LFS and too large are 200 with a status",
+        "tags": [
+          "SRV-08"
         ],
         "x-cartoline-kind": "read"
       }
@@ -13554,6 +14053,115 @@
         "x-cartoline-kind": "read"
       }
     },
+    "/api/v1/w/{ws}/nodes/{id}/versions": {
+      "get": {
+        "operationId": "getWsNodesIdVersions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/FileVersion"
+                      },
+                      "type": "array"
+                    },
+                    "generation": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "schema": {
+                      "const": 1,
+                      "type": "integer"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "schema",
+                    "generation",
+                    "data",
+                    "next_cursor",
+                    "truncated"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cartoline-Generation": {
+                "$ref": "#/components/headers/Cartoline-Generation"
+              },
+              "Cartoline-State": {
+                "$ref": "#/components/headers/Cartoline-State"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Commits that changed a file, newest first, 100 a page at most",
+        "tags": [
+          "SRV-08"
+        ],
+        "x-cartoline-kind": "read"
+      }
+    },
     "/api/v1/w/{ws}/owners": {
       "get": {
         "operationId": "getWsOwners",
@@ -14901,7 +15509,7 @@
             "description": "Error"
           }
         },
-        "summary": "Blob text, 400 lines and 64 KB at most",
+        "summary": "Blob text, 400 lines and 64 KB at most; headers cartoline-lines (the window sent, 0-0 past the end), cartoline-total-lines and cartoline-truncated (lines, bytes or line). Binary, LFS and over 8 MB are 400",
         "tags": [
           "SRV-08"
         ],

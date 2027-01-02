@@ -702,6 +702,95 @@ pub enum HunkStatus {
     TooLarge,
 }
 
+// ---------------------------------------------------------------- the code viewer (SRV-08)
+
+/// What a file diff is. `binary`, `lfs` and `too_large` come with no hunks (`/diff` answers them
+/// with 200, so a commit's file list can say so); `unchanged` means the file didn't change at that
+/// commit, and `last_change` says where it last did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffStatus {
+    Added,
+    Deleted,
+    Modified,
+    Renamed,
+    Unchanged,
+    Binary,
+    Lfs,
+    TooLarge,
+}
+
+/// One side of a file diff: the path the file had, the commit that version came in with, and the
+/// blob id (hex). Page its text with `…/source?node=<file>&commit=<commit.sha>`.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DiffSide {
+    pub path: String,
+    pub commit: CommitRef,
+    pub blob: String,
+}
+
+/// One group of changes with its context, as `git diff` prints it: `@@ -old_start,old_len
+/// +new_start,new_len @@`, then each line with a ' ', '+' or '-' prefix.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DiffHunk {
+    pub old_start: u32,
+    pub old_len: u32,
+    pub new_start: u32,
+    pub new_len: u32,
+    pub lines: Vec<String>,
+    /// A line over 4 KB was cut.
+    pub long_line: bool,
+    /// The group alone is over the answer's cap, so its lines stop early: open the file for the
+    /// rest.
+    pub truncated: bool,
+}
+
+/// `GET …/diff`: a file at a commit against its first parent, or against `base`. At most 5,000
+/// lines and 256 KB an answer; `next_cursor` asks for the next groups.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct CodeDiff {
+    pub file: NodeId,
+    pub status: DiffStatus,
+    pub old: Option<DiffSide>,
+    pub new: Option<DiffSide>,
+    /// Percent, for a move with an edit.
+    pub similarity: Option<u32>,
+    /// Lines added and removed over the whole diff, not only this page.
+    pub added: u32,
+    pub removed: u32,
+    /// Line counts of each side, when its text was read.
+    pub old_total: Option<u32>,
+    pub new_total: Option<u32>,
+    /// For `unchanged`: the commit the file last changed at, up to this one.
+    pub last_change: Option<CommitRef>,
+    pub hunks: Vec<DiffHunk>,
+    pub next_cursor: Option<String>,
+}
+
+/// `GET …/commits/{sha}/files`: one file the commit changed, binary and moved files included.
+/// `added` and `removed` are the stored hunks' line counts, null when none are stored (binary, over
+/// 1 MB, an exact move, or indexed before hunks were kept).
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct ChangedFile {
+    pub file: NodeId,
+    pub path: String,
+    pub old_path: Option<String>,
+    pub change: FileChange,
+    pub added: Option<u32>,
+    pub removed: Option<u32>,
+}
+
+/// `GET …/nodes/{id}/versions`: one commit that changed a file, newest first.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct FileVersion {
+    pub commit: Commit,
+    pub path: String,
+    pub old_path: Option<String>,
+    pub change: FileChange,
+    pub added: Option<u32>,
+    pub removed: Option<u32>,
+}
+
 /// How a touched symbol changed: it is new, it is gone, or its lines changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -935,12 +1024,15 @@ pub struct CommitContractVersion {
     pub summary: String,
 }
 
+/// How a commit changed a file. `renamed` (moved, with or without an edit) comes from
+/// `…/commits/{sha}/files` and `…/nodes/{id}/versions` only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum FileChange {
     Added,
     Modified,
     Deleted,
+    Renamed,
 }
 
 /// One file a commit touched. Lines come from the stored hunks; a file with none (binary, over

@@ -16,6 +16,7 @@
 
 mod adjacency;
 mod at;
+mod code;
 mod commit_impact;
 mod concepts;
 mod config;
@@ -44,6 +45,7 @@ mod versions;
 
 pub use at::{At, parse_instant, rfc3339};
 pub use cartoline_store::FORMAT_VERSION;
+pub use code::{DiffSides, MAX_CHANGED_FILES, MAX_VERSIONS, Side, blob_hex};
 pub use detail::{WORKSPACE, level};
 pub use entrypoints::{EntryFilter, EntrySort};
 pub use error::QueryError;
