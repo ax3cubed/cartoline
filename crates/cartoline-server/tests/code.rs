@@ -147,6 +147,10 @@ fn source_pages_concatenate_to_the_blob() {
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
         assert_eq!(reply.headers["cartoline-total-lines"], LONG.to_string());
+        assert_eq!(
+            reply.headers["cartoline-commit"], s.one,
+            "the commit it resolved to"
+        );
         assert_eq!(reply.headers["content-type"], "text/plain; charset=utf-8");
         let win = &reply.headers["cartoline-lines"];
         if win == "0-0" {

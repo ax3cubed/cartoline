@@ -581,7 +581,7 @@
         "type": "object"
       },
       "CodeDiff": {
-        "description": "`GET …/diff`: a file at a commit against its first parent, or against `base`. At most 5,000\nlines and 256 KB an answer; `next_cursor` asks for the next groups.",
+        "description": "`GET …/diff`: a file at a commit against its first parent, or against `base`. At most 5,000\nlines and 256 KB an answer; `next_cursor` asks for the lines after, inside a group when one is\nover the caps.",
         "properties": {
           "added": {
             "description": "Lines added and removed over the whole diff, not only this page.",
@@ -1880,7 +1880,7 @@
             "type": "integer"
           },
           "truncated": {
-            "description": "The group alone is over the answer's cap, so its lines stop early: open the file for the\nrest.",
+            "description": "The group alone is over the answer's cap, so this piece stops early and the next page\n(`next_cursor`) starts with the rest of it. The header numbers only the lines sent.",
             "type": "boolean"
           }
         },
@@ -15509,7 +15509,7 @@
             "description": "Error"
           }
         },
-        "summary": "Blob text, 400 lines and 64 KB at most; headers cartoline-lines (the window sent, 0-0 past the end), cartoline-total-lines and cartoline-truncated (lines, bytes or line). Binary, LFS and over 8 MB are 400",
+        "summary": "Blob text, 400 lines and 64 KB at most; headers cartoline-lines (the window sent, 0-0 past the end), cartoline-total-lines, cartoline-truncated (lines, bytes or line) and cartoline-commit (the commit it resolved to). Binary, LFS and over 8 MB are 400",
         "tags": [
           "SRV-08"
         ],

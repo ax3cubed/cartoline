@@ -764,7 +764,8 @@ export interface ChangedFile {
 }
 /**
  * `GET …/diff`: a file at a commit against its first parent, or against `base`. At most 5,000
- * lines and 256 KB an answer; `next_cursor` asks for the next groups.
+ * lines and 256 KB an answer; `next_cursor` asks for the lines after, inside a group when one is
+ * over the caps.
  *
  * This interface was referenced by `CartolineApi`'s JSON-Schema
  * via the `definition` "CodeDiff".
@@ -813,8 +814,8 @@ export interface DiffHunk {
   old_len: number;
   old_start: number;
   /**
-   * The group alone is over the answer's cap, so its lines stop early: open the file for the
-   * rest.
+   * The group alone is over the answer's cap, so this piece stops early and the next page
+   * (`next_cursor`) starts with the rest of it. The header numbers only the lines sent.
    */
   truncated: boolean;
 }

@@ -19,6 +19,8 @@ pub(crate) const SOURCE_MAX_BLOB: u64 = 8 << 20;
 pub(crate) const CACHE_ENTRIES: usize = 64;
 pub(crate) const CACHE_BYTES: usize = 64 << 20;
 pub(crate) const GIT_SLOTS: usize = 4;
+/// The diff ranges cache's budget: 16 bytes a hunk, so about a million hunks across its entries.
+pub(crate) const RANGES_BYTES: usize = 16 << 20;
 
 /// The most one `/source` answer holds.
 pub(crate) const MAX_LINES: usize = 400;
@@ -119,7 +121,7 @@ impl TextBlob {
                     cut -= 1;
                 }
                 return SourcePage {
-                    text: String::from_utf8_lossy(&line[..cut]).into_owned(),
+                    text: lossy_capped(&line[..cut], MAX_BYTES).0,
                     window: Some((a, a)),
                     total,
                     truncated: Some(Truncated::Line),
@@ -129,13 +131,60 @@ impl TextBlob {
             truncated = Some(Truncated::Bytes);
         }
         let end = self.starts[last] as usize;
+        if let Ok(text) = std::str::from_utf8(&self.bytes[start..end]) {
+            return SourcePage {
+                text: text.to_owned(),
+                window: Some((a, last)),
+                total,
+                truncated,
+            };
+        }
+        // Not UTF-8 (Latin-1, Shift-JIS): each bad byte becomes U+FFFD, 3 bytes, so the cap is
+        // checked again on the text as sent, a line at a time. O(page).
+        let mut text = String::new();
+        for i in a..=last {
+            let line = String::from_utf8_lossy(self.line(i));
+            if text.len() + line.len() > MAX_BYTES {
+                if i == a {
+                    return SourcePage {
+                        text: lossy_capped(self.line(a), MAX_BYTES).0,
+                        window: Some((a, a)),
+                        total,
+                        truncated: Some(Truncated::Line),
+                    };
+                }
+                return SourcePage {
+                    text,
+                    window: Some((a, i - 1)),
+                    total,
+                    truncated: Some(Truncated::Bytes),
+                };
+            }
+            text.push_str(&line);
+        }
         SourcePage {
-            text: String::from_utf8_lossy(&self.bytes[start..end]).into_owned(),
+            text,
             window: Some((a, last)),
             total,
             truncated,
         }
     }
+}
+
+/// `bytes` as text, invalid sequences replaced, cut to at most `cap` bytes at a character
+/// boundary: a replacement character is 3 bytes, so the text of `cap` bytes can be longer. Says
+/// whether it cut.
+pub(crate) fn lossy_capped(bytes: &[u8], cap: usize) -> (String, bool) {
+    let mut s = String::from_utf8_lossy(bytes).into_owned();
+    if s.len() <= cap {
+        return (s, false);
+    }
+    let mut c = cap;
+    while !s.is_char_boundary(c) {
+        c -= 1;
+    }
+    s.truncate(c);
+    (s, true)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,7 +327,7 @@ impl Default for Code {
         Self {
             repos: Mutex::new(HashMap::new()),
             blobs: Mutex::new(Lru::new(CACHE_ENTRIES, CACHE_BYTES)),
-            ranges: Mutex::new(Lru::new(CACHE_ENTRIES, usize::MAX)),
+            ranges: Mutex::new(Lru::new(CACHE_ENTRIES, RANGES_BYTES)),
             slots: Slots {
                 free: Mutex::new(GIT_SLOTS),
                 freed: Condvar::new(),
@@ -439,6 +488,34 @@ mod tests {
         assert!(p.text.chars().all(|c| c == 'é'), "cut on a boundary");
         let next = b.page(3, 3);
         assert_eq!(next.text, "after\n");
+    }
+
+    #[test]
+    fn text_that_isnt_utf8_keeps_to_the_byte_cap() {
+        // Latin-1 'é' (0xE9) is one byte on disk and a 3-byte U+FFFD on the wire.
+        let mut line = vec![0xE9u8; 999];
+        line.push(b'\n');
+        let b = TextBlob::new(line.repeat(300));
+        assert_eq!(b.kind, Kind::Text);
+        let mut a = 1;
+        let mut seen = 0;
+        while a <= b.total() {
+            let p = b.page(a, a + MAX_LINES - 1);
+            assert!(p.text.len() <= MAX_BYTES, "{} bytes", p.text.len());
+            let (x, y) = p.window.unwrap();
+            assert_eq!(x, a);
+            if y < b.total() {
+                assert_eq!(p.truncated, Some(Truncated::Bytes));
+            }
+            seen += y - x + 1;
+            a = y + 1;
+        }
+        assert_eq!(seen, 300);
+        // one line over the cap once converted
+        let long = vec![0xE9u8; MAX_BYTES - 10];
+        let p = TextBlob::new(long).page(1, 1);
+        assert_eq!(p.truncated, Some(Truncated::Line));
+        assert!(p.text.len() <= MAX_BYTES);
     }
 
     #[test]

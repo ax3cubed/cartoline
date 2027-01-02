@@ -48,7 +48,7 @@ fn bad(what: impl Into<String>, why: impl Into<String>, action: &str) -> QueryEr
     }
 }
 
-fn parse(p: DiffParams) -> Result<(String, At, Option<At>, usize, usize), QueryError> {
+fn parse(p: DiffParams) -> Result<(String, At, Option<At>, usize, Start), QueryError> {
     let node = p.node.filter(|n| !n.is_empty()).ok_or_else(|| {
         bad(
             "node is missing",
@@ -77,7 +77,7 @@ fn parse(p: DiffParams) -> Result<(String, At, Option<At>, usize, usize), QueryE
                 )
             })?,
     };
-    let from = Page::parse(None, p.cursor.as_deref())?.offset;
+    let from = Start::parse(p.cursor.as_deref())?;
     Ok((node, commit, base, context, from))
 }
 
@@ -161,12 +161,12 @@ enum Stop {
     Error(QueryError),
 }
 
-/// The diff the index's sides name, paged from group `from`.
+/// The diff the index's sides name, paged from `from`.
 pub(crate) fn file_diff(
     code: &crate::blobs::Code,
     sides: cartoline_query::DiffSides,
     context: usize,
-    from: usize,
+    from: Start,
 ) -> Result<CodeDiff, QueryError> {
     let mut out = CodeDiff {
         file: sides.file.clone(),
@@ -264,7 +264,7 @@ pub(crate) fn file_diff(
     out.removed = ranges.iter().map(|h| h.old_len).sum();
     let (hunks, next) = page(ob, nb, &ranges, context, from);
     out.hunks = hunks;
-    out.next_cursor = next.map(|g| format!("o{g}"));
+    out.next_cursor = next.map(Start::cursor);
     Ok(out)
 }
 
@@ -316,102 +316,230 @@ fn text(prefix: char, line: &[u8], long: &mut bool) -> String {
             cut -= 1;
         }
     }
-    let mut s = String::with_capacity(cut + 1);
+    // Not UTF-8: each bad byte becomes a 3-byte U+FFFD, so the cap is checked on the text as sent.
+    let (body, cut_again) = crate::blobs::lossy_capped(&line[..cut], MAX_LINE_BYTES);
+    *long |= cut_again;
+    let mut s = String::with_capacity(body.len() + 1);
     s.push(prefix);
-    s.push_str(&String::from_utf8_lossy(&line[..cut]));
+    s.push_str(&body);
     s
 }
 
-/// The groups from `from` on, up to the caps, and the group the next page starts at.
+/// Where a page starts: a group, and a line inside it (0 for its first). A group too big for one
+/// answer goes on over the pages after, so every line of a diff can be reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Start {
+    group: usize,
+    line: usize,
+}
+
+impl Start {
+    /// `o<group>` or `o<group>.<line>`.
+    fn parse(c: Option<&str>) -> Result<Self, QueryError> {
+        let Some(c) = c.filter(|c| !c.is_empty()) else {
+            return Ok(Self::default());
+        };
+        let bad = || {
+            bad(
+                "cursor is malformed",
+                "a cursor is the next_cursor of the page before",
+                "pass next_cursor as it came, or leave cursor out for the first page",
+            )
+        };
+        let rest = c.strip_prefix('o').ok_or_else(bad)?;
+        let (g, l) = rest.split_once('.').unwrap_or((rest, "0"));
+        Ok(Self {
+            group: g.parse().map_err(|_| bad())?,
+            line: l.parse().map_err(|_| bad())?,
+        })
+    }
+
+    fn cursor(self) -> String {
+        if self.line == 0 {
+            format!("o{}", self.group)
+        } else {
+            format!("o{}.{}", self.group, self.line)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Ctx,
+    Del,
+    Add,
+}
+
+/// A run of lines of one kind in a group, with the 0-based old and new line it starts at.
+#[derive(Clone, Copy)]
+struct Seg {
+    op: Op,
+    o: usize,
+    n: usize,
+    len: usize,
+}
+
+/// A group's lines as runs: context, removed, added, in the order `git diff` prints them.
+/// O(hunks in the group).
+fn segments(ranges: &[Hunk], ob: usize, nb: usize, after: usize) -> Vec<Seg> {
+    let mut out = Vec::with_capacity(ranges.len() * 3 + 1);
+    let (mut o, mut n) = (ob, nb);
+    for r in ranges {
+        let s = span(r);
+        if s.o > o {
+            out.push(Seg {
+                op: Op::Ctx,
+                o,
+                n,
+                len: s.o - o,
+            });
+            n += s.o - o;
+        }
+        if s.ol > 0 {
+            out.push(Seg {
+                op: Op::Del,
+                o: s.o,
+                n,
+                len: s.ol,
+            });
+        }
+        o = s.o + s.ol;
+        if s.nl > 0 {
+            out.push(Seg {
+                op: Op::Add,
+                o,
+                n: s.n,
+                len: s.nl,
+            });
+        }
+        n = s.n + s.nl;
+    }
+    if after > 0 {
+        out.push(Seg {
+            op: Op::Ctx,
+            o,
+            n,
+            len: after,
+        });
+    }
+    out
+}
+
+/// A git hunk start: an empty range names the line before it.
+fn git_start(start0: usize, len: usize) -> u32 {
+    (if len == 0 { start0 } else { start0 + 1 }) as u32
+}
+
+/// The lines from `from` on, up to the caps, as hunks, and where the next page starts. A group
+/// that fits whole on the next page isn't split; one that can't (it is over the caps on its own)
+/// is cut where the caps fall, and the next page starts at its next line. Each piece's header
+/// names the lines it holds, so pieces join. O(hunks) to find the groups, then O(page).
 fn page(
     old: &TextBlob,
     new: &TextBlob,
     ranges: &[Hunk],
     context: usize,
-    from: usize,
-) -> (Vec<DiffHunk>, Option<usize>) {
+    from: Start,
+) -> (Vec<DiffHunk>, Option<Start>) {
     let gs = groups(ranges, context);
     let (ot, nt) = (old.total(), new.total());
     let mut out = Vec::new();
     let (mut lines, mut bytes) = (0usize, 0usize);
-    for (gi, g) in gs.iter().enumerate().skip(from) {
+    for (gi, g) in gs.iter().enumerate().skip(from.group) {
         let (first, last) = (span(&ranges[g.start]), span(&ranges[g.end - 1]));
         let before = context.min(first.o).min(first.n);
         let after = context
             .min(ot - (last.o + last.ol))
             .min(nt - (last.n + last.nl));
-        let (ob, nb) = (first.o - before, first.n - before);
-        let (oe, ne) = (last.o + last.ol + after, last.n + last.nl + after);
-        // Lines this group holds, known before any is built: its old lines (context and removed)
-        // and its added ones.
-        let size = (oe - ob)
-            + ranges[g.clone()]
-                .iter()
-                .map(|r| r.new_len as usize)
-                .sum::<usize>();
-        if !out.is_empty() && lines + size > MAX_DIFF_LINES {
-            return (out, Some(gi));
+        let segs = segments(
+            &ranges[g.clone()],
+            first.o - before,
+            first.n - before,
+            after,
+        );
+        let size: usize = segs.iter().map(|s| s.len).sum();
+        let skip = if gi == from.group {
+            from.line.min(size)
+        } else {
+            0
+        };
+        if !out.is_empty() && lines + (size - skip) > MAX_DIFF_LINES {
+            return (
+                out,
+                Some(Start {
+                    group: gi,
+                    line: skip,
+                }),
+            );
         }
+        // The run and the offset in it the piece starts at, and its first old and new line.
+        let (mut si, mut off) = (0, skip);
+        while si < segs.len() && off >= segs[si].len {
+            off -= segs[si].len;
+            si += 1;
+        }
+        let (o0, n0) = segs.get(si).map_or((0, 0), |s| match s.op {
+            Op::Ctx => (s.o + off, s.n + off),
+            Op::Del => (s.o + off, s.n),
+            Op::Add => (s.o, s.n + off),
+        });
         let mut h = DiffHunk {
-            old_start: if oe == ob { ob as u32 } else { ob as u32 + 1 },
-            old_len: (oe - ob) as u32,
-            new_start: if ne == nb { nb as u32 } else { nb as u32 + 1 },
-            new_len: (ne - nb) as u32,
+            old_start: 0,
+            old_len: 0,
+            new_start: 0,
+            new_len: 0,
             lines: Vec::new(),
             long_line: false,
             truncated: false,
         };
-        let mut long = false;
-        let mut push = |s: String, h: &mut DiffHunk| {
-            if lines + 1 > MAX_DIFF_LINES || bytes + s.len() > MAX_DIFF_BYTES {
-                return false;
-            }
-            lines += 1;
-            bytes += s.len();
-            h.lines.push(s);
-            true
-        };
-        let mut o = ob;
-        // Whether every line of the group fit under the caps.
-        let fit = 'emit: {
-            for r in &ranges[g.clone()] {
-                let s = span(r);
-                while o < s.o {
-                    if !push(text(' ', old.line(o + 1), &mut long), &mut h) {
-                        break 'emit false;
-                    }
-                    o += 1;
+        let (mut ol, mut nl, mut long) = (0usize, 0usize, false);
+        let mut fit = true;
+        'emit: for s in &segs[si..] {
+            for k in off..s.len {
+                let t = match s.op {
+                    Op::Ctx => text(' ', old.line(s.o + k + 1), &mut long),
+                    Op::Del => text('-', old.line(s.o + k + 1), &mut long),
+                    Op::Add => text('+', new.line(s.n + k + 1), &mut long),
+                };
+                if lines + 1 > MAX_DIFF_LINES || bytes + t.len() > MAX_DIFF_BYTES {
+                    fit = false;
+                    break 'emit;
                 }
-                for k in 0..s.ol {
-                    if !push(text('-', old.line(s.o + k + 1), &mut long), &mut h) {
-                        break 'emit false;
-                    }
-                }
-                for k in 0..s.nl {
-                    if !push(text('+', new.line(s.n + k + 1), &mut long), &mut h) {
-                        break 'emit false;
-                    }
-                }
-                o = s.o + s.ol;
+                lines += 1;
+                bytes += t.len();
+                h.lines.push(t);
+                ol += usize::from(s.op != Op::Add);
+                nl += usize::from(s.op != Op::Del);
             }
-            for k in 0..after {
-                if !push(text(' ', old.line(o + k + 1), &mut long), &mut h) {
-                    break 'emit false;
-                }
-            }
-            true
-        };
-        h.long_line = long;
-        if !fit {
-            if out.is_empty() {
-                // One group over the caps on its own: its first lines, then the next group.
-                h.truncated = true;
-                out.push(h);
-                return (out, (gi + 1 < gs.len()).then_some(gi + 1));
-            }
-            return (out, Some(gi));
+            off = 0;
         }
+        if !fit && !out.is_empty() {
+            // It fits on the next page whole, or starts it.
+            return (
+                out,
+                Some(Start {
+                    group: gi,
+                    line: skip,
+                }),
+            );
+        }
+        h.old_start = git_start(o0, ol);
+        h.old_len = ol as u32;
+        h.new_start = git_start(n0, nl);
+        h.new_len = nl as u32;
+        h.long_line = long;
+        h.truncated = !fit;
+        let emitted = h.lines.len();
         out.push(h);
+        if !fit {
+            return (
+                out,
+                Some(Start {
+                    group: gi,
+                    line: skip + emitted,
+                }),
+            );
+        }
     }
     (out, None)
 }
@@ -478,7 +606,7 @@ mod tests {
 
     fn diff(a: &TextBlob, b: &TextBlob, context: usize) -> Vec<DiffHunk> {
         let r = cartoline_index::hunks::unified(&a.bytes, &b.bytes);
-        page(a, b, &r, context, 0).0
+        page(a, b, &r, context, Start::default()).0
     }
 
     #[test]
@@ -547,7 +675,7 @@ mod tests {
         let (ta, tb) = (r(&a), r(&b));
         let ranges = cartoline_index::hunks::unified(&ta.bytes, &tb.bytes);
         let mut whole: Vec<String> = Vec::new();
-        let mut from = 0;
+        let mut from = Start::default();
         loop {
             let (h, next) = page(&ta, &tb, &ranges, 3, from);
             let n: usize = h.iter().map(|x| x.lines.len()).sum();
@@ -561,6 +689,126 @@ mod tests {
         let removed = whole.iter().filter(|l| l.starts_with('-')).count();
         assert_eq!(removed, 2_000);
         assert_eq!(whole.iter().filter(|l| l.starts_with('+')).count(), 2_000);
+    }
+
+    /// Every page of a diff, joined: (the lines, each piece's header numbers, pages).
+    fn all_pages(a: &TextBlob, b: &TextBlob) -> (Vec<String>, Vec<DiffHunk>, usize) {
+        let ranges = cartoline_index::hunks::unified(&a.bytes, &b.bytes);
+        let (mut lines, mut hunks, mut pages) = (Vec::new(), Vec::new(), 0);
+        let mut from = Start::default();
+        loop {
+            let (h, next) = page(a, b, &ranges, 3, from);
+            pages += 1;
+            assert!(h.iter().map(|x| x.lines.len()).sum::<usize>() <= MAX_DIFF_LINES);
+            assert!(
+                h.iter()
+                    .flat_map(|x| &x.lines)
+                    .map(String::len)
+                    .sum::<usize>()
+                    <= MAX_DIFF_BYTES
+            );
+            for x in h {
+                lines.extend(x.lines.iter().cloned());
+                hunks.push(x);
+            }
+            match next {
+                Some(n) => {
+                    assert_eq!(Start::parse(Some(&n.cursor())).unwrap(), n);
+                    from = n;
+                }
+                None => break,
+            }
+            assert!(pages < 1000, "paging stalls");
+        }
+        (lines, hunks, pages)
+    }
+
+    #[test]
+    fn a_group_over_the_caps_pages_through_to_its_last_line() {
+        let e = TextBlob::new(Vec::new());
+        let n = MAX_DIFF_LINES * 3;
+        let text: Vec<String> = (1..=n).map(|i| format!("line {i}")).collect();
+        let b = blob(&text.iter().map(String::as_str).collect::<Vec<_>>());
+        // added: every line, in order, over several pages, each piece's header right
+        let (lines, hunks, pages) = all_pages(&e, &b);
+        assert!(pages >= 3);
+        let want: Vec<String> = text.iter().map(|l| format!("+{l}")).collect();
+        assert_eq!(lines, want);
+        let mut next_new = 1;
+        for h in &hunks {
+            assert_eq!(h.new_start as usize, next_new);
+            assert_eq!(h.new_len as usize, h.lines.len());
+            assert_eq!(h.old_len, 0);
+            next_new += h.lines.len();
+        }
+        // deleted, the same
+        let (lines, _, _) = all_pages(&b, &e);
+        assert_eq!(
+            lines,
+            text.iter().map(|l| format!("-{l}")).collect::<Vec<_>>()
+        );
+        // a big rewrite then small edits: nothing after the big group is lost
+        let mut c = text.clone();
+        for l in c.iter_mut().take(n * 4 / 5) {
+            l.push_str(" changed");
+        }
+        c[n - 10] = "tail edit".into();
+        let cb = blob(&c.iter().map(String::as_str).collect::<Vec<_>>());
+        let (lines, hunks, _) = all_pages(&b, &cb);
+        assert!(lines.contains(&"+tail edit".to_string()));
+        assert_eq!(
+            lines.iter().filter(|l| l.starts_with('-')).count(),
+            n * 4 / 5 + 1
+        );
+        assert_eq!(
+            lines.iter().filter(|l| l.starts_with('+')).count(),
+            n * 4 / 5 + 1
+        );
+        // pieces of one group join: each starts where the one before it ended
+        for w in hunks.windows(2) {
+            // git numbers an empty range by the line before it
+            let end = |start: u32, len: u32| if len == 0 { start + 1 } else { start + len };
+            let first = |start: u32, len: u32| if len == 0 { start + 1 } else { start };
+            if w[0].truncated {
+                assert_eq!(
+                    first(w[1].old_start, w[1].old_len),
+                    end(w[0].old_start, w[0].old_len)
+                );
+                assert_eq!(
+                    first(w[1].new_start, w[1].new_len),
+                    end(w[0].new_start, w[0].new_len)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_cursor_is_checked() {
+        assert_eq!(Start::parse(None).unwrap(), Start::default());
+        assert_eq!(
+            Start::parse(Some("o3")).unwrap(),
+            Start { group: 3, line: 0 }
+        );
+        assert_eq!(
+            Start::parse(Some("o3.40")).unwrap(),
+            Start { group: 3, line: 40 }
+        );
+        assert!(Start::parse(Some("3")).is_err());
+        assert!(Start::parse(Some("o3.x")).is_err());
+    }
+
+    #[test]
+    fn diff_lines_that_arent_utf8_keep_to_the_caps() {
+        let e = TextBlob::new(Vec::new());
+        let mut bytes = Vec::new();
+        for _ in 0..400 {
+            bytes.extend(std::iter::repeat_n(0xE9u8, MAX_LINE_BYTES - 1));
+            bytes.push(b'\n');
+        }
+        let b = TextBlob::new(bytes);
+        let (lines, _, _) = all_pages(&e, &b);
+        assert_eq!(lines.len(), 400);
+        assert!(lines.iter().all(|l| l.len() <= MAX_LINE_BYTES + 1));
     }
 
     #[test]

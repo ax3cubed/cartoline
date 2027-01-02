@@ -637,8 +637,9 @@ fn line_range(s: Option<&str>) -> Result<(usize, usize), QueryError> {
 /// `GET …/source?node=&commit=&lines=`: text/plain with nosniff, at most 400 lines and 64 KB, a
 /// window of a blob up to 8 MB. The headers say which lines were sent (`cartoline-lines`, `0-0`
 /// past the end), how many the file has (`cartoline-total-lines`) and why the answer stopped short
-/// (`cartoline-truncated`: `lines`, `bytes`, or `line` for one line over 64 KB, cut). Binary and
-/// LFS blobs are refused; `/diff` answers them with a status instead.
+/// (`cartoline-truncated`: `lines`, `bytes`, or `line` for one line over 64 KB, cut), and the
+/// commit it resolved `commit` to (`cartoline-commit`). Binary and LFS blobs are refused; `/diff`
+/// answers them with a status instead.
 async fn source(
     State(app): State<Arc<App>>,
     Path(ws): Path<String>,
@@ -663,7 +664,7 @@ async fn source(
     let done = tokio::task::spawn_blocking(move || {
         let store = app.store(&ws)?;
         // The snapshot is let go before any git read, so a slow read never holds a connection.
-        let (repo, blob) = {
+        let (repo, blob, sha) = {
             let snap = store.snapshot(cartoline_query::Limits::default())?;
             snap.source_blob(&node, &commit)?
         };
@@ -697,12 +698,12 @@ async fn source(
                 "LFS pointers aren't read",
             )),
             Kind::Binary => Err(refused("the file is binary", "only text is shown")),
-            Kind::Text => Ok(blob.page(lines.0, lines.1)),
+            Kind::Text => Ok((blob.page(lines.0, lines.1), sha)),
         }
     })
     .await;
     match done {
-        Ok(Ok(page)) => {
+        Ok(Ok((page, sha))) => {
             let mut res = Response::new(Body::from(page.text));
             *res.status_mut() = StatusCode::OK;
             let h = res.headers_mut();
@@ -721,6 +722,11 @@ async fn source(
             h.insert("cartoline-total-lines", HeaderValue::from(page.total));
             if let Some(t) = page.truncated {
                 h.insert("cartoline-truncated", HeaderValue::from_static(t.as_str()));
+            }
+            // The commit `commit` resolved to, so a reader pages one version of the file even when
+            // "now" or a date moves on under it.
+            if let Ok(v) = HeaderValue::from_str(&sha) {
+                h.insert("cartoline-commit", v);
             }
             res
         }

@@ -117,7 +117,7 @@ pub fn routes() -> Vec<Route> {
         r("GET", w!("/nodes/{id}/reading-order"), R, READ, None, Json(s::<Vec<NodeId>>), "SRV-08", "Suggested reading order"),
         r("GET", w!("/links/{id}"), R, &["at", "env"], None, Json(s::<LinkDetail>), "SRV-08", "Evidence, level, score, layer, interval, replaced-by"),
         r("GET", w!("/symbols/{id}"), R, &["at", "include"], None, Json(s::<SymbolCalls>), "XS-25", "Callers and callees grouped by file, the first three files expanded (symbol_neighbors)"),
-        r("GET", w!("/source"), R, &["node", "commit", "lines"], None, Text, "SRV-08", "Blob text, 400 lines and 64 KB at most; headers cartoline-lines (the window sent, 0-0 past the end), cartoline-total-lines and cartoline-truncated (lines, bytes or line). Binary, LFS and over 8 MB are 400"),
+        r("GET", w!("/source"), R, &["node", "commit", "lines"], None, Text, "SRV-08", "Blob text, 400 lines and 64 KB at most; headers cartoline-lines (the window sent, 0-0 past the end), cartoline-total-lines, cartoline-truncated (lines, bytes or line) and cartoline-commit (the commit it resolved to). Binary, LFS and over 8 MB are 400"),
         r("GET", w!("/diff"), R, &["node", "commit", "base", "context", "cursor"], None, Json(s::<CodeDiff>), "SRV-08", "A file at a commit against its first parent or base, as unified hunks; binary, LFS and too large are 200 with a status"),
         r("GET", w!("/search"), R, &["q", "kinds", "at", "scope", "limit"], None, Json(s::<SearchResults>), "SRV-09", "Search, grouped by kind; the Ask @ picker"),
         r("GET", w!("/commits"), R, READ, None, Json(s::<Vec<Commit>>), "SRV-10", "Commits, paged"),
