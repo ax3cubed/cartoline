@@ -29,7 +29,7 @@ clap = { version = "4.6.9", features = ["derive"] }
 dunce = "1.0.5"
 # The binary's allocator (SRV-31): glibc malloc kept a sync's freed heap in each of its arenas.
 # `no_thp`: no MADV_HUGEPAGE on its arenas, so a huge page doesn't hold freed memory resident.
-mimalloc = { version = "=0.1.52", default-features = false, features = ["no_thp"] }
+mimalloc = { version = "=3.7.3", default-features = false, features = ["no_thp"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 serde_json = "1.0.154"
@@ -52,7 +52,7 @@ tree-sitter-javascript = "=0.25.0"
 # IDX-23: each grammar is built in, and its parser made only when a file of that language shows up.
 tree-sitter-go = "=0.25.0"
 tree-sitter-python = "=0.25.0"
-tree-sitter-php = "=0.25.2"
+tree-sitter-php = "=0.26.0"
 tree-sitter-rust = "=0.24.2"
 tree-sitter-java = "=0.23.5"
 tree-sitter-c-sharp = "=0.25.1"
@@ -68,7 +68,7 @@ gix-ignore = { version = "=0.25.0", default-features = false }
 bstr = { version = "1.12.0", default-features = false, features = ["std"] }
 # The replay's reverse index hashes ref ids by the million; already in the tree through oxc.
 rustc-hash = "2.1.3"
-oxc_resolver = "=11.25.0"
+oxc_resolver = "=11.25.1"
 postcard = { version = "=1.2.0", default-features = false, features = ["use-std"] }
 # XS-27: SCIP import and export. The scip crate ships its protobuf code pre-generated (no protoc, no
 # build script); protobuf is its one dependency, used here for streaming decode by document.
@@ -94,7 +94,7 @@ brotli-decompressor = "6.3.2"
 futures-util = { version = "0.3.34", default-features = false }
 # SRV-15: MCP over stdio on the official Rust SDK. Server and stdio only: no HTTP client, no auth,
 # no network transport (F8).
-rmcp = { version = "=3.16.0", default-features = false, features = ["server", "transport-io"] }
+rmcp = { version = "=3.17.1", default-features = false, features = ["server", "transport-io"] }
 # The server's accept loop (header-read timeout, HD-11); both already come in through axum.
 hyper = { version = "1.12.0", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1.21", features = ["tokio", "server", "server-graceful", "service"] }
@@ -117,7 +117,7 @@ sqlparser = { version = "=0.64.0", default-features = false, features = ["std", 
 # pulls zbus, whose zvariant and zbus_names crates are unmaintained (RUSTSEC-2026-0370..0372).
 # Linux keeps keys in the 0600 credentials.toml.
 secrecy = "=0.10.3"
-keyring-core = "=1.1.0"
+keyring-core = "=1.1.1"
 apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"] }
 windows-native-keyring-store = { version = "=1.1.0", default-features = false }
 # The store's file identity on Windows (volume serial and file index), which std keeps unstable;
@@ -135,7 +135,7 @@ sha2 = { version = "0.11.1", default-features = false }
 tempfile = "3.27.0"
 proptest = "1.12.0"
 # A third-party JSON Schema validator, so the manifest schema is checked by code we didn't write.
-jsonschema = { version = "0.66.1", default-features = false }
+jsonschema = { version = "0.68.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
