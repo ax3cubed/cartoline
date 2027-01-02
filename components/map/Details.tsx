@@ -4,9 +4,10 @@
 // slice (each opens the link inspector at file level), "Trace on the map" (…/reach), owners, renames and rewrites
 // (G10) and symbols (G11). Names, paths and owners come from the repo: text only.
 import { forwardRef, useState } from "react";
-import { Route } from "lucide-react";
-import type { GraphSlice, NodeDetail } from "@/lib/api";
-import { useWsRead } from "@/lib/api/live";
+import { FileCode, Route } from "lucide-react";
+import type { FileVersion, GraphSlice, NodeDetail } from "@/lib/api";
+import { nodeRoute, useWsRead } from "@/lib/api/live";
+import { usePaged } from "@/lib/api/paged";
 import History from "../timeline/History";
 import LinkInspector from "./LinkInspector";
 import SymbolView from "./SymbolView";
@@ -27,9 +28,15 @@ export interface DetailsProps {
   onTrace: (nodeId: string) => void;
   onJump: (sha: string) => void;
   onClose: () => void;
+  /** Open a file's code in the overlay (SRV-08). */
+  onCode?: (nodeId: string) => void;
+  /** Open a file's diff at a commit. */
+  onDiff?: (nodeId: string, sha: string) => void;
+  /** Move the map to a commit and open the file's code there. */
+  onView?: (nodeId: string, sha: string) => void;
 }
 
-const Details = forwardRef<HTMLElement, DetailsProps>(function Details({ ws, at, s, i, name, dateOf, onPick, onOpenId, onTrace, onJump, onClose }, ref) {
+const Details = forwardRef<HTMLElement, DetailsProps>(function Details({ ws, at, s, i, name, dateOf, onPick, onOpenId, onTrace, onJump, onClose, onCode, onDiff, onView }, ref) {
   const id = s.nodes.id[i];
   const kind = s.nodes.kind[i];
   const [link, setLink] = useState<{ id: string; of: string } | null>(null);
@@ -67,6 +74,7 @@ const Details = forwardRef<HTMLElement, DetailsProps>(function Details({ ws, at,
           <List title={file ? "Imports" : "Uses"} ids={links.out} s={s} onPick={onPick} why={file ? (j) => setLink({ id: linkOf(i, j), of: id }) : undefined} />
           <List title={file ? "Imported by" : "Used by"} ids={links.in} s={s} onPick={onPick} why={file ? (j) => setLink({ id: linkOf(j, i), of: id }) : undefined} />
           <div className="lm-actions">
+            {file && onCode && <button type="button" className="btn" onClick={() => onCode(id)}><FileCode size={14} aria-hidden /> View code</button>}
             <button type="button" className="btn" onClick={() => onTrace(id)}><Route size={14} aria-hidden /> Trace on the map</button>
             <button type="button" className="btn" onClick={onClose}>Close</button>
           </div>
@@ -74,6 +82,12 @@ const Details = forwardRef<HTMLElement, DetailsProps>(function Details({ ws, at,
             <summary>Renames and rewrites</summary>
             <History ws={ws} nodeId={id} kind={kind} dateOf={dateOf} onJump={onJump} />
           </details>
+          {file && onDiff && (
+            <details className="lm-more">
+              <summary>Changes</summary>
+              <Changes ws={ws} id={id} dateOf={dateOf} onDiff={(sha) => onDiff(id, sha)} onView={onView ? (sha) => onView(id, sha) : undefined} />
+            </details>
+          )}
           {file && (
             <details className="lm-more">
               <summary>Symbols</summary>
@@ -100,5 +114,33 @@ function List({ title, ids, s, onPick, why }: { title: string; ids: number[]; s:
         ))}</ul>
       )}
     </section>
+  );
+}
+
+const CHANGE: Record<FileVersion["change"], string> = { added: "Added", modified: "Changed", deleted: "Deleted", renamed: "Moved" };
+
+/** The commits that changed a file, newest first (…/nodes/{id}/versions), 50 at a time. Summaries are repo text. */
+function Changes({ ws, id, dateOf, onDiff, onView }: { ws: string; id: string; dateOf: (sha: string) => string | undefined; onDiff: (sha: string) => void; onView?: (sha: string) => void }) {
+  const p = usePaged<FileVersion>(ws, nodeRoute(ws, id, "/versions"));
+  if (p.error) return <p className="lm-none" role="alert">{p.error.what}.</p>;
+  if (p.loading && !p.rows.length) return <p className="lm-none" aria-busy="true">Loading changes…</p>;
+  if (!p.rows.length) return <p className="lm-none">No commits changed this file in the index.</p>;
+  return (
+    <>
+      <ul className="lm-changes" aria-label="Commits that changed this file">
+        {p.rows.map((v) => (
+          <li key={v.commit.sha}>
+            <span className="lm-change-head"><code>{v.commit.sha.slice(0, 7)}</code> {CHANGE[v.change]}{v.added != null && <> <b className="lm-plus">+{v.added}</b> <b className="lm-minus">−{v.removed}</b></>}{dateOf(v.commit.sha) ? ` · ${dateOf(v.commit.sha)}` : ""}</span>
+            <span className="lm-change-msg" title={v.commit.message}>{v.commit.message}</span>
+            {v.old_path && <span className="lm-path">from {v.old_path}</span>}
+            <span className="lm-change-act">
+              <button type="button" className="lm-why" onClick={() => onDiff(v.commit.sha)}>Diff</button>
+              {onView && v.change !== "deleted" && <button type="button" className="lm-why" onClick={() => onView(v.commit.sha)}>View</button>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {p.hasMore && <button type="button" className="btn" disabled={p.loadingMore} onClick={p.more}>{p.loadingMore ? "Loading…" : "Show older changes"}</button>}
+    </>
   );
 }

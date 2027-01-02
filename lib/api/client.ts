@@ -71,6 +71,36 @@ export async function getText(route: string): Promise<string> {
   throw e ? new RequestError(e.code, e.what, e.why, e.try, res.status) : new RequestError("internal", `the server answered ${res.status}`, "the response wasn't the API's error shape", "retry, then check the server log", res.status);
 }
 
+/** One window of a file (SRV-08 /source): its text, the lines it holds (null past the end), the file's line count, and
+ *  why it stopped short. The text is repo content: show it as text only. */
+export interface SourcePage { text: string; window: [number, number] | null; total: number; truncated: "lines" | "bytes" | "line" | null }
+
+export async function getSource(route: string, params: Params, signal?: AbortSignal): Promise<SourcePage> {
+  let res: Response;
+  try {
+    res = await fetch(url(route, params), { headers: { ...authHeaders(), Accept: "text/plain" }, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", signal });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    setUp(false);
+    throw OFFLINE;
+  }
+  setUp(true);
+  const text = await res.text();
+  if (!res.ok) {
+    if (res.status === 401) expire();
+    const e = (() => { try { return JSON.parse(text)?.error; } catch { return null; } })();
+    throw e ? new RequestError(e.code, e.what, e.why, e.try, res.status) : new RequestError("internal", `the server answered ${res.status}`, "the response wasn't the API's error shape", "retry, then check the server log", res.status);
+  }
+  const [a, b] = (res.headers.get("cartoline-lines") ?? "0-0").split("-").map(Number);
+  const t = res.headers.get("cartoline-truncated");
+  return {
+    text,
+    window: a > 0 && b >= a ? [a, b] : null,
+    total: Number(res.headers.get("cartoline-total-lines") ?? 0) || 0,
+    truncated: t === "lines" || t === "bytes" || t === "line" ? t : null,
+  };
+}
+
 /** A write: POST, PUT or DELETE with a JSON body. The X-Cartoline header and the JSON content type force a preflight
  *  on any cross-origin attempt, which the server refuses (CSRF). Returns the envelope's data. */
 export async function send<T>(method: "POST" | "PUT" | "DELETE", route: string, body?: unknown): Promise<T> {
