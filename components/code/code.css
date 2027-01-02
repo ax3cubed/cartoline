@@ -14,7 +14,8 @@
 .code-outline select { height: 30px; max-width: 240px; padding: 0 8px; border-radius: 8px; background: var(--slab); color: var(--text); border: 1px solid var(--line); }
 .code-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .code-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--canvas); outline-offset: -2px; }
-.code-body { position: relative; overflow: hidden; min-width: 100%; }
+/* as wide as the widest line loaded (set inline, in ch of the code font), so a long line scrolls sideways */
+.code-body { position: relative; min-width: 100%; font: 12px/20px var(--font-mono), ui-monospace, monospace; }
 .code-block { position: absolute; left: 0; right: 0; }
 .code-row, .diff-row { display: flex; align-items: stretch; white-space: pre; font: 12px/20px var(--font-mono), ui-monospace, monospace; }
 .code-row.is-on { background: var(--accent-soft); }

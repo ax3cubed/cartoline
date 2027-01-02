@@ -2,13 +2,19 @@
 // to a line. Pure, so pages.check.ts runs it without a browser.
 //
 // A page is 400 lines on a fixed grid (1-400, 401-800, …). The server may cut one short at 64 KB; the rest of that grid
-// page is then asked for from the line after the window it sent, so a chunk is keyed by its own first line. At most
-// MAX_CHUNKS chunks are kept per pane (about 2 MB), the least recently used dropped first. A file taller than MAX_PX
-// pixels scrolls proportionally: the scrollbar maps to a line, not a pixel, so a million-line file still scrolls.
+// page is then asked for from the line after the window it sent, so a chunk is keyed by its own first line. A pane
+// keeps at most MAX_CHARS characters (about 4 MB as UTF-16) and MAX_CHUNKS chunks, whatever the lines' lengths. The
+// chunks overlapping the lines the viewport wants are never dropped; past the budget the chunk farthest from them
+// goes first, and the pane stops reading ahead once the budget is spent, so the loaded set settles instead of
+// evicting what it just read. A file taller than MAX_PX pixels scrolls proportionally: the scrollbar maps to a line,
+// not a pixel, so a million-line file still scrolls.
 
 export const PAGE = 400;
-export const MAX_CHUNKS = 32;
+export const MAX_CHARS = 2_000_000;
+export const MAX_CHUNKS = 256;
 export const MAX_PX = 15_000_000;
+/** A line longer than this shows its start and how much was left out. */
+export const MAX_SHOWN = 4000;
 
 export type Truncated = "lines" | "bytes" | "line";
 
@@ -29,25 +35,62 @@ export function toChunk(text: string, window: [number, number], truncated: Trunc
   return { start, end, lines, cut: truncated === "line" ? start : undefined };
 }
 
-/** Loaded chunks, least recently used first. A Map keeps insertion order, so a touch is a delete and a set. */
+/** How wide a line shows, in characters: a tab is up to 8, a line past MAX_SHOWN shows its start and a note. */
+export function shownWidth(line: string): number {
+  if (line.length > MAX_SHOWN) return MAX_SHOWN + 40;
+  let w = line.length;
+  for (let i = line.indexOf("\t"); i >= 0; i = line.indexOf("\t", i + 1)) w += 7;
+  return w;
+}
+
+/** A chunk's size in characters. O(lines). */
+const charsOf = (c: Chunk) => c.lines.reduce((n, l) => n + l.length + 1, 0);
+
+/**
+ * Loaded chunks, bounded in characters and in count. `keep` is the line range the viewport wants: a chunk overlapping
+ * it is never dropped. Past the budget, the chunk farthest from `keep` goes first. Each operation is O(chunks), at
+ * most MAX_CHUNKS.
+ */
 export class Chunks {
   private m = new Map<number, Chunk>();
-  readonly max: number;
-  constructor(max = MAX_CHUNKS) { this.max = max; }
+  private sizes = new Map<number, number>();
+  private chars = 0;
+  /** The widest line loaded so far, in characters (see shownWidth): the pane's scroll width. Never shrinks. */
+  widest = 0;
+  keep: [number, number] = [1, 0];
+  readonly maxChars: number;
+  readonly maxChunks: number;
+  constructor(maxChars = MAX_CHARS, maxChunks = MAX_CHUNKS) { this.maxChars = maxChars; this.maxChunks = maxChunks; }
   get size() { return this.m.size; }
+  /** Characters held. */
+  get held() { return this.chars; }
+  /** At the budget: read what is in view, nothing more ahead. */
+  get full() { return this.chars >= this.maxChars || this.m.size >= this.maxChunks; }
   put(c: Chunk) {
-    this.m.delete(c.start);
+    this.drop(c.start);
+    const n = charsOf(c);
     this.m.set(c.start, c);
-    while (this.m.size > this.max) this.m.delete(this.m.keys().next().value!);
-  }
-  /** The chunk holding `line`, marked as used. O(chunks), at most 32. */
-  at(line: number): Chunk | undefined {
-    for (const c of this.m.values()) {
-      if (line >= c.start && line <= c.end) { this.m.delete(c.start); this.m.set(c.start, c); return c; }
+    this.sizes.set(c.start, n);
+    this.chars += n;
+    for (const l of c.lines) { const w = shownWidth(l); if (w > this.widest) this.widest = w; }
+    while (this.chars > this.maxChars || this.m.size > this.maxChunks) {
+      const [a, b] = this.keep;
+      let far: number | null = null, dist = -1;
+      for (const d of this.m.values()) {
+        if (d.end >= a && d.start <= b) continue;
+        const x = d.end < a ? a - d.end : d.start - b;
+        if (x > dist) { dist = x; far = d.start; }
+      }
+      if (far === null) break; // all of it is wanted: held until the viewport moves
+      this.drop(far);
     }
-    return undefined;
   }
-  /** Without marking it used (rendering reads many lines a frame). */
+  private drop(start: number) {
+    if (!this.m.delete(start)) return;
+    this.chars -= this.sizes.get(start) ?? 0;
+    this.sizes.delete(start);
+  }
+  /** The chunk holding `line`. */
   peek(line: number): Chunk | undefined {
     for (const c of this.m.values()) if (line >= c.start && line <= c.end) return c;
     return undefined;
@@ -82,6 +125,16 @@ export function nextGap(chunks: Chunks, from: number, to: number, total: number)
 /** The lines a viewport wants loaded: the visible ones and one page either side. */
 export function wanted(first: number, last: number, total: number): [number, number] {
   return [Math.max(1, first - PAGE), Math.min(total, last + PAGE)];
+}
+
+/**
+ * What a viewport showing `first..last` reads, in order: the visible lines, then (while the budget allows) the wanted
+ * range around them. Sets the chunks' `keep` to the wanted range, so reading never drops what is in view.
+ */
+export function readRanges(chunks: Chunks, first: number, last: number, total: number): [number, number][] {
+  const w = wanted(first, last, total);
+  chunks.keep = w;
+  return chunks.full ? [[first, last]] : [[first, last], w];
 }
 
 /** The scroll area's height for `total` rows of `rowH` px: real up to MAX_PX, then capped. */

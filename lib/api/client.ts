@@ -73,7 +73,9 @@ export async function getText(route: string): Promise<string> {
 
 /** One window of a file (SRV-08 /source): its text, the lines it holds (null past the end), the file's line count, and
  *  why it stopped short. The text is repo content: show it as text only. */
-export interface SourcePage { text: string; window: [number, number] | null; total: number; truncated: "lines" | "bytes" | "line" | null }
+/** A `/source` window. `commit` is the sha the asked-for commit resolved to: page on with it, so "now" or a date can't
+ *  move to another version of the file between pages. */
+export interface SourcePage { text: string; window: [number, number] | null; total: number; truncated: "lines" | "bytes" | "line" | null; commit: string | null }
 
 export async function getSource(route: string, params: Params, signal?: AbortSignal): Promise<SourcePage> {
   let res: Response;
@@ -98,6 +100,7 @@ export async function getSource(route: string, params: Params, signal?: AbortSig
     window: a > 0 && b >= a ? [a, b] : null,
     total: Number(res.headers.get("cartoline-total-lines") ?? 0) || 0,
     truncated: t === "lines" || t === "bytes" || t === "line" ? t : null,
+    commit: res.headers.get("cartoline-commit"),
   };
 }
 

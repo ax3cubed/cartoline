@@ -12,7 +12,7 @@ import { get, getSource, type RequestError } from "@/lib/api/client";
 import { wsRoute } from "@/lib/api/live";
 import { GAP_STEP, gapSize, inlineRows, openGap, splitRows, type Gap, type Line, type Row, type SplitRow } from "@/lib/code/diffRows";
 import { intraline } from "@/lib/code/intraline";
-import { lineAt, scrollHeight } from "@/lib/code/pages";
+import { lineAt, scrollHeight, shownWidth } from "@/lib/code/pages";
 import "./code.css";
 
 const ROW = 20;
@@ -21,6 +21,8 @@ const NEAR_END = 40;
 /** Below this width the split view falls back to inline. */
 const SPLIT_MIN = 900;
 const MODE_KEY = "cartoline:diff";
+/** A side's numbers, sign and padding, in px: with the widest line, a side's scroll width. */
+const SIDE = 56 + 14 + 20;
 
 export type DiffMode = "inline" | "split";
 
@@ -64,6 +66,9 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
   const [width, setWidth] = useState(1200);
   const box = useRef<HTMLDivElement>(null);
   const current = useRef("");
+  // the index generation the first page came from: a later page from another one (a sync moved "now", or rewrote
+  // history) would join two different diffs, so the diff starts over instead
+  const gen = useRef<number | null>(null);
 
   const load = useCallback((cursor?: string | null) => {
     const of = key;
@@ -71,11 +76,20 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
     get<CodeDiff>(wsRoute(ws, "diff")!, { node, commit, base, cursor }).then(
       (r) => {
         if (current.current !== of) return;
+        if (cursor && gen.current !== null && r.generation !== gen.current) {
+          gen.current = null;
+          setD(null); setOpened([]);
+          load();
+          return;
+        }
+        if (!cursor) gen.current = r.generation;
         setD((prev) => (cursor && prev ? { ...r.data, hunks: [...prev.hunks, ...r.data.hunks] } : r.data));
         setLoading(false);
       },
       (e: RequestError) => { if (current.current === of) { setError(e); setLoading(false); } },
     );
+    // load calls itself to start over; the latest one is always the same function for a key
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ws, node, commit, base, key]);
 
   useEffect(() => {
@@ -108,6 +122,12 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
     return r;
   }, [d, whole, opened]);
   const split = mode === "split" && width >= SPLIT_MIN;
+  // the widest line loaded, so a long line scrolls sideways instead of being clipped. O(rows loaded), once a page
+  const widest = useMemo(() => {
+    let w = 0;
+    for (const r of rows) if (r.t === "add" || r.t === "del" || r.t === "ctx") { const x = shownWidth(r.text); if (x > w) w = x; }
+    return w;
+  }, [rows]);
   const shown: (Row | SplitRow)[] = useMemo(() => (split ? splitRows(rows) : rows), [rows, split]);
   // a removed line and the added line beside it, for the marks inside them (inline mode)
   const partner = useMemo(() => {
@@ -181,11 +201,11 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
       ) : (
         <div ref={box} className={`code-scroll diff-scroll${split ? " is-split" : ""}`} tabIndex={0} role="region" aria-label={`Diff of ${title}`}
           onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
-          <div className="code-body" style={{ height: scrollHeight(n, ROW) }}>
+          <div className="code-body" style={{ height: scrollHeight(n, ROW), width: widest ? `calc(${split ? 2 : 1} * (${widest}ch + ${SIDE}px)${split ? "" : " + 56px"})` : undefined }}>
             <div className="code-block" style={{ top: blockTop }}>
               {shown.slice(startRow - 1, endRow).map((r, k) => {
                 const i = startRow - 1 + k;
-                if (r.t === "header") return <div key={i} className="diff-head" style={{ height: ROW }}>{r.text}{r.long && " · lines over 4 KB are cut"}{r.cut && " · this change is too long to show whole; open the file for the rest"}</div>;
+                if (r.t === "header") return <div key={i} className="diff-head" style={{ height: ROW }}>{r.text}{r.long && " · lines over 4 KB are cut"}{r.cut && " · this change goes on below"}</div>;
                 if (r.t === "gap") return <div key={i} className="diff-gap" style={{ height: ROW }}><button type="button" onClick={() => void open(r)}>Show {Math.min(GAP_STEP, gapSize(r)).toLocaleString()} of {gapSize(r).toLocaleString()} unchanged lines</button></div>;
                 if (r.t === "pair") return (
                   <div key={i} className="diff-row is-pair" style={{ height: ROW }}>

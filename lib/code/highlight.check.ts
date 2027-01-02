@@ -39,6 +39,16 @@ assert.equal(langOf("LICENSE"), null);
 assert.deepEqual(tokenize("if x", null).tokens, [["", "if x"]], "plain text is one token");
 assert.deepEqual(kinds(tokenize("fn main() { let s = \"x\"; }", langOf("a.rs")).tokens), ["k:fn", "k:let", `s:"x"`]);
 
+// Rust: a char literal holding a double quote doesn't open a string, and a lifetime isn't a char
+const rs = langOf("lexer.rs");
+const lex = tokenizeLines([`if c == '"' {`, `    let s = "x"; // after`], rs);
+assert.deepEqual(lex.tokens.map(kinds), [["k:if", `s:'"'`], ["k:let", `s:"x"`, "c:// after"]]);
+assert.equal(lex.state, null);
+assert.deepEqual(kinds(tokenize(String.raw`match c { '\\' => 1, '\'' => 2, '\u{1F600}' => 3 }`, rs).tokens),
+  ["k:match", String.raw`s:'\\'`, "n:1", String.raw`s:'\''`, "n:2", String.raw`s:'\u{1F600}'`, "n:3"]);
+assert.deepEqual(kinds(tokenize(`fn f<'a>(x: &'a str) -> char { 'x' }`, rs).tokens), ["k:fn", "s:'x'"]);
+assert.equal(text(tokenize(`'a: loop { break 'a; }`, rs).tokens), `'a: loop { break 'a; }`);
+
 // a 64 KB line is tokenised in linear time: a quadratic scan of it would take seconds
 const big = `${"const a = 1; ".repeat(5000)}"${"x".repeat(1000)}" // end`;
 const t0 = performance.now();

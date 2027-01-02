@@ -4,7 +4,7 @@
 // the map stays visible beside it. Loaded with next/dynamic, so the map's own bundle doesn't carry it. It reads only
 // the target and the map's `at`, never the graph, so it adds no work to a map frame. Esc closes it; the grip on its
 // left edge resizes it, and the width is remembered on this machine. Below 1180 px wide it covers the whole canvas.
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { X } from "lucide-react";
 import type { CodeTarget } from "@/lib/code/target";
 import CodePane from "./CodePane";
@@ -28,8 +28,11 @@ export interface CodeOverlayProps {
   onJump?: (sha: string) => void;
 }
 
-export default function CodeOverlay({ ws, target, path, at, sha, onChange, onJump }: CodeOverlayProps) {
+function CodeOverlay({ ws, target, path, at, sha, onChange, onJump }: CodeOverlayProps) {
   const [width, setWidth] = useState(720);
+  // the commit the code pane resolved the map's `at` to ("now" or a date): Changes shows that commit's diff
+  const [resolved, setResolved] = useState<{ key: string; sha: string } | null>(null);
+  const onResolved = useCallback((s: string) => setResolved({ key: `${target.node}\u0000${at}`, sha: s }), [target.node, at]);
   const [mode, setMode] = useState<DiffMode>("inline");
   const drag = useRef<{ x: number; w: number } | null>(null);
   const self = useRef<HTMLElement>(null);
@@ -38,7 +41,15 @@ export default function CodeOverlay({ ws, target, path, at, sha, onChange, onJum
     setMode(savedMode());
     try { const w = Number(localStorage.getItem(WIDTH_KEY)); if (w >= MIN_W) setWidth(w); } catch { /* storage unavailable */ }
   }, []);
-  useEffect(() => { self.current?.focus({ preventScroll: true }); }, []);
+  // focus moves in when the overlay opens, and back to where it was (View code, a search pick) when it closes
+  useEffect(() => {
+    const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    self.current?.focus({ preventScroll: true });
+    return () => {
+      const now = document.activeElement;
+      if (from?.isConnected && (!now || now === document.body)) from.focus({ preventScroll: true });
+    };
+  }, []);
 
   const diffMode = target.dmode ?? mode;
   const setDiffMode = (m: DiffMode) => { setMode(m); saveMode(m); onChange({ ...target, dmode: m }); };
@@ -60,7 +71,10 @@ export default function CodeOverlay({ ws, target, path, at, sha, onChange, onJum
     if (k) { e.preventDefault(); setWidth((w) => Math.max(MIN_W, w + k)); }
   };
   const name = path.split("/").pop() ?? path;
-  const commit = target.dsha ?? sha;
+  const here = resolved && resolved.key === `${target.node}\u0000${at}` ? resolved.sha : "";
+  // the diff's commit: the one asked for, else the map's commit, else what its date or "now" resolved to, else the
+  // date itself (the server resolves it the same way)
+  const commit = target.dsha || sha || here || at || "now";
 
   return (
     <section ref={self} tabIndex={-1} className="code-overlay" style={{ width }} aria-label={`${target.kind === "code" ? "Code" : "Changes"} of ${name}`} onKeyDown={onKeyDown}>
@@ -77,12 +91,16 @@ export default function CodeOverlay({ ws, target, path, at, sha, onChange, onJum
       </div>
       {target.kind === "code" ? (
         <CodePane ws={ws} node={target.node} path={path} at={at} line={target.line}
-          onLine={(line) => onChange({ ...target, line })} onDiff={() => onChange({ kind: "diff", node: target.node, dsha: sha || undefined })} />
+          onLine={(line) => onChange({ ...target, line })} onDiff={() => onChange({ kind: "diff", node: target.node, dsha: sha || here || undefined })}
+          onResolved={onResolved} />
       ) : (
-        <DiffView ws={ws} node={target.node} commit={commit || "now"} base={target.base} mode={diffMode} onMode={setDiffMode}
+        <DiffView ws={ws} node={target.node} commit={commit} base={target.base} mode={diffMode} onMode={setDiffMode}
           onOpen={(c) => { if (c !== sha) onJump?.(c); onChange({ kind: "code", node: target.node }); }}
           onCommit={(s) => onChange({ ...target, dsha: s })} />
       )}
     </section>
   );
 }
+
+/** Memoized: the map re-renders on every hover, and the overlay's props don't change with it. */
+export default memo(CodeOverlay);

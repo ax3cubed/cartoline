@@ -41,9 +41,11 @@ export default function CommitImpact() {
     const touched = [...new Set([...impact.added_links, ...impact.removed_links].map((l) => l.from))];
     return touched.map((f) => ({ id: f, a: impact.added_links.filter((l) => l.from === f).length, r: impact.removed_links.filter((l) => l.from === f).length }));
   }, [impact]);
-  // every file the commit changed, binary and moved ones too, 50 a page
-  const changed = usePaged<ChangedFile>(ws, impact ? wsRoute(ws, `commits/${encodeURIComponent(impact.commit.sha)}/files`) : null);
-  const fileSel = h.get("file");
+  // every file the commit changed, binary and moved ones too, 50 a page. A commit on an open branch overlay isn't in
+  // the indexed timeline, so it has no file list or diffs yet
+  const onOverlay = !!impact?.overlay;
+  const changed = usePaged<ChangedFile>(ws, impact && !onOverlay ? wsRoute(ws, `commits/${encodeURIComponent(impact.commit.sha)}/files`) : null);
+  const fileSel = onOverlay ? undefined : h.get("file");
   const [mode, setMode] = useState<DiffMode>("inline");
   useEffect(() => { setMode(savedMode()); }, []);
   const diffMode: DiffMode = h.get("dmode") === "split" ? "split" : h.get("dmode") === "inline" ? "inline" : mode;
@@ -121,7 +123,7 @@ export default function CommitImpact() {
             <p className="view-note">These depend on the files whose links changed, directly or through another file.</p>
             <h2>Files touched · {files.length}</h2>
             {files.length === 0 ? <p className="view-note">No files with changed links.</p> : (
-              <div className="view-list">{files.map((f) => <div key={f.id} className="ci-lk"><NodeLink id={f.id} back={BACK} label={name(f.id)} /><span className="view-muted">{[f.a && `${f.a} ${f.a === 1 ? "link" : "links"} added`, f.r && `${f.r} ${f.r === 1 ? "link" : "links"} removed`].filter(Boolean).join(", ")}</span><button type="button" className="btn view-btn" onClick={() => h.set({ file: f.id })}>Diff</button></div>)}</div>
+              <div className="view-list">{files.map((f) => <div key={f.id} className="ci-lk"><NodeLink id={f.id} back={BACK} label={name(f.id)} /><span className="view-muted">{[f.a && `${f.a} ${f.a === 1 ? "link" : "links"} added`, f.r && `${f.r} ${f.r === 1 ? "link" : "links"} removed`].filter(Boolean).join(", ")}</span>{!onOverlay && <button type="button" className="btn view-btn" onClick={() => h.set({ file: f.id })}>Diff</button>}</div>)}</div>
             )}
           </>}>
           <div className="ci-summary" role="status">
@@ -148,7 +150,7 @@ export default function CommitImpact() {
             </>
           )}
           <h2 className="ci-h">Changed files{changed.rows.length ? ` · ${changed.rows.length}${changed.hasMore ? "+" : ""}` : ""}</h2>
-          {changed.error ? <p className="view-note" role="alert">{changed.error.what}.</p> : (
+          {onOverlay ? <p className="view-note">This commit is on an open branch, not the indexed one, so its files and diffs aren&apos;t listed yet.</p> : changed.error ? <p className="view-note" role="alert">{changed.error.what}.</p> : (
             <VGrid rows={changed.rows} rowId={(f) => f.file} label="Files this commit changed" cols="ci-fcols" sel={fileSel} select={(file) => h.set({ file })}
               hasMore={changed.hasMore} more={changed.more} loading={changed.loading || changed.loadingMore} rowHeight={44} maxHeight={440}
               traceHref={(id) => `/#focus=${encodeURIComponent(id)}&back=${BACK}`}

@@ -13,6 +13,12 @@ assert.deepEqual(nums(mod), ["gap 1-3/1-3", "@@ -4,3 +4,3 @@", "ctx 4:4 c", "del
 
 // an added file: new numbers only, no gaps
 assert.deepEqual(nums(inlineRows([hunk(0, 0, 1, 2, ["+a", "+b"])], { old: 0, new: 2 })), ["@@ -0,0 +1,2 @@", "add :1 a", "add :2 b"]);
+// one group over the server's caps comes as pieces over several pages, each header naming its own lines: they join
+// with no gap between them (here an added file cut after 2 lines, and a deleted one cut inside its removed run)
+assert.deepEqual(nums(inlineRows([hunk(0, 0, 1, 2, ["+a", "+b"]), hunk(0, 0, 3, 1, ["+c"])], { old: 0, new: 3 })),
+  ["@@ -0,0 +1,2 @@", "add :1 a", "add :2 b", "@@ -0,0 +3,1 @@", "add :3 c"]);
+assert.deepEqual(nums(inlineRows([hunk(1, 2, 0, 0, ["-a", "-b"]), hunk(3, 1, 0, 0, ["-c"])], { old: 3, new: 0 })),
+  ["@@ -1,2 +0,0 @@", "del 1: a", "del 2: b", "@@ -3,1 +0,0 @@", "del 3: c"]);
 // a deleted file: old numbers only
 assert.deepEqual(nums(inlineRows([hunk(1, 2, 0, 0, ["-a", "-b"])], { old: 2, new: 0 })), ["@@ -1,2 +0,0 @@", "del 1: a", "del 2: b"]);
 // an insert-only hunk names the line before it, and the lines after shift

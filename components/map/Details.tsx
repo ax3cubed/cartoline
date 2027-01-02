@@ -40,6 +40,7 @@ const Details = forwardRef<HTMLElement, DetailsProps>(function Details({ ws, at,
   const id = s.nodes.id[i];
   const kind = s.nodes.kind[i];
   const [link, setLink] = useState<{ id: string; of: string } | null>(null);
+  const [changesOpen, setChangesOpen] = useState(false);
   const d = useWsRead<NodeDetail>(ws, `nodes/${encodeURIComponent(id)}`, { at: at || "now" }).data;
   const links = linked(s, i);
   const linkOf = (a: number, b: number) => s.links.id[s.links.from.findIndex((f, j) => f === a && s.links.to[j] === b)];
@@ -83,9 +84,10 @@ const Details = forwardRef<HTMLElement, DetailsProps>(function Details({ ws, at,
             <History ws={ws} nodeId={id} kind={kind} dateOf={dateOf} onJump={onJump} />
           </details>
           {file && onDiff && (
-            <details className="lm-more">
+            // React mounts a closed <details>' children: the list is read only once it is opened
+            <details className="lm-more" onToggle={(e) => { if (e.currentTarget.open) setChangesOpen(true); }}>
               <summary>Changes</summary>
-              <Changes ws={ws} id={id} dateOf={dateOf} onDiff={(sha) => onDiff(id, sha)} onView={onView ? (sha) => onView(id, sha) : undefined} />
+              {changesOpen && <Changes ws={ws} id={id} dateOf={dateOf} onDiff={(sha) => onDiff(id, sha)} onView={onView ? (sha) => onView(id, sha) : undefined} />}
             </details>
           )}
           {file && (

@@ -24,6 +24,8 @@ interface Lang {
   keywords: Set<string>;
   /** `$` may start an identifier (JS, PHP, shell). */
   dollar?: boolean;
+  /** `'x'` is a char literal and `'a` a lifetime or label (Rust): a quote that isn't a char literal is plain. */
+  chars?: boolean;
 }
 
 const kw = (s: string) => new Set(s.split(" "));
@@ -34,7 +36,7 @@ const LANGS: Record<string, Lang> = {
   go: { line: ["//"], block: [["/*", "*/"]], quotes: ['"', "'"], multi: [["`", "`", false]], keywords: kw("break case chan const continue default defer else fallthrough false for func go goto if import interface iota map nil package range return select struct switch true type var") },
   py: { line: ["#"], block: [], quotes: ['"', "'"], multi: [['"""', '"""', true], ["'''", "'''", true]], keywords: kw("and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return self True try while with yield match case") },
   php: { line: ["//", "#"], block: [["/*", "*/"]], quotes: [], multi: [['"', '"', true], ["'", "'", true]], keywords: kw("abstract and array as break case catch class const continue declare default do echo else elseif empty endif endforeach extends false final finally fn for foreach function global if implements include interface instanceof isset list match namespace new null or private protected public readonly require return static switch this throw trait true try use var while yield"), dollar: true },
-  rs: { line: ["//"], block: [["/*", "*/"]], quotes: [], multi: [['"', '"', true]], keywords: kw("as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while") },
+  rs: { line: ["//"], block: [["/*", "*/"]], quotes: [], multi: [['"', '"', true]], keywords: kw("as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while"), chars: true },
   java: { line: ["//"], block: [["/*", "*/"]], quotes: ['"', "'"], multi: [['"""', '"""', true]], keywords: kw("abstract assert boolean break byte case catch char class const continue default do double else enum extends false final finally float for if implements import instanceof int interface long native new null package private protected public record return short static super switch synchronized this throw throws true try var void volatile while") },
   cs: { line: ["//"], block: [["/*", "*/"]], quotes: ['"', "'"], multi: [], keywords: kw("abstract as async await base bool break case catch class const continue default delegate do double else enum event explicit false finally for foreach get if implicit in int interface internal is lock namespace new null object out override params private protected public readonly record ref return sealed set static string struct switch this throw true try typeof using var virtual void while") },
   json: { line: [], block: [], quotes: ['"'], multi: [], keywords: kw("true false null") },
@@ -72,6 +74,19 @@ function closeAt(s: string, i: number, close: string, escapes: boolean): number 
   return -1;
 }
 
+/** The end of a Rust char literal at `i` (a quote), or -1 for a lifetime or label: `'x'`, `'\''`, `'\\'`, `'\n'`,
+ *  `'\x7f'`, `'\u{1F600}'`, and a character outside the BMP (two UTF-16 units). */
+function charEnd(s: string, i: number): number {
+  if (s.charCodeAt(i + 1) === 92) {
+    const j = s.indexOf("'", i + 3); // the escaped character itself may be a quote
+    return j > 0 && j - i <= 12 ? j + 1 : -1;
+  }
+  if (s.charCodeAt(i + 2) === 39 && s.charCodeAt(i + 1) !== 39) return i + 3;
+  const hi = s.charCodeAt(i + 1);
+  if (hi >= 0xd800 && hi <= 0xdbff && s.charCodeAt(i + 3) === 39) return i + 4;
+  return -1;
+}
+
 /** One line's tokens and the state it leaves for the next. */
 export function tokenize(line: string, lang: Lang | null, state: State = null): { tokens: Token[]; state: State } {
   if (!lang) return { tokens: [["", line]], state: null };
@@ -95,6 +110,13 @@ export function tokenize(line: string, lang: Lang | null, state: State = null): 
         if (j < 0) { push("c", line.slice(i)); return { tokens: out, state: { kind: "c", close, escapes: false } }; }
         push("c", line.slice(i, j + close.length)); i = j + close.length; continue outer;
       }
+    }
+    if (lang.chars && c === 39) {
+      const j = charEnd(line, i);
+      if (j < 0) plain += "'";
+      else push("s", line.slice(i, j));
+      i = j < 0 ? i + 1 : j;
+      continue;
     }
     for (const [open, close, escapes] of lang.multi) {
       if (line.startsWith(open, i)) {
