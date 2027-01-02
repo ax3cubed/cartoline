@@ -264,8 +264,21 @@ function ZoomControls({ camera, info }: { camera: Camera; info: string }) {
 const ROVE = [".node, .leaf", ".map-aggbtn", ".link-hit"];
 type Card = { x: number; y: number; node?: string; edge?: MEdge };
 
+/** The focus view's lines at one depth, indexed by node, so opening a focus or walking to a neighbour costs O(deg). */
+interface Ego {
+  edges: MEdge[];
+  out: Map<string, MEdge[]>;
+  into: Map<string, MEdge[]>;
+  fan: Map<string, number>;
+  uses: Map<string, number>;
+}
+
 export default function ModeMap(p: ModeMapProps) {
-  return p.focusId && p.model.byId.has(p.focusId) ? <FocusMap key={p.focusId} {...p} focusId={p.focusId} /> : <NetworkMap {...p} />;
+  // The focus views' lines, one per depth, kept across focus changes: FocusMap is keyed by the focus, so a cache of
+  // its own would rebuild the O(links) view on every double click and every leaf walked. Reset when the data or the
+  // filters change; the diff is read by its arrays, since the caller makes a new wrapper each render.
+  const egos = useMemo(() => new Map<Depth, Ego>(), [p.model, p.slice, p.kind, p.weak, p.diff?.node, p.diff?.link, p.only]); // eslint-disable-line react-hooks/exhaustive-deps
+  return p.focusId && p.model.byId.has(p.focusId) ? <FocusMap key={p.focusId} {...p} focusId={p.focusId} egos={egos} /> : <NetworkMap {...p} />;
 }
 
 // ---------- network, adaptive and ontology ----------
@@ -691,7 +704,7 @@ function NetworkMap(p: ModeMapProps) {
 }
 
 /** Beyond labels: what a node or a line is, and what a click does (board 03's hover card). */
-function HoverCard({ card, model: m, dm, edges, fan, nameOf, bounds }: { card: Card; model: Model; dm: DomainMap; edges: MEdge[]; fan: Map<string, number>; nameOf: (id: string) => string; bounds: { w: number; h: number } }) {
+function HoverCard({ card, model: m, dm, edges, fan, uses: usesOf, nameOf, bounds }: { card: Card; model: Model; dm: DomainMap; edges: MEdge[]; fan: Map<string, number>; uses?: Map<string, number>; nameOf: (id: string) => string; bounds: { w: number; h: number } }) {
   const flip = card.x > bounds.w - 240;
   const style: CSSProperties = { left: flip ? card.x - 214 : card.x + 14, top: Math.max(8, Math.min(card.y + 14, bounds.h - 110)) };
   if (card.edge) {
@@ -708,7 +721,7 @@ function HoverCard({ card, model: m, dm, edges, fan, nameOf, bounds }: { card: C
   }
   const n = m.byId.get(card.node ?? "");
   if (!n) return null;
-  const used = fan.get(n.id) ?? 0, uses = edges.filter((e) => e.from === n.id).reduce((a, e) => a + e.count, 0);
+  const used = fan.get(n.id) ?? 0, uses = usesOf ? usesOf.get(n.id) ?? 0 : edges.filter((e) => e.from === n.id).reduce((a, e) => a + e.count, 0);
   const domain = n.service ? dm.domainOf(n.service)?.id : undefined;
   return (
     <div className="mm-card" style={style} role="tooltip">
@@ -732,7 +745,7 @@ function column(items: (readonly [string, MEdge])[]) {
   return { shown: sorted.slice(0, MAX_LEAVES), more: Math.max(0, sorted.length - MAX_LEAVES) };
 }
 
-function FocusMap(p: ModeMapProps & { focusId: string }) {
+function FocusMap(p: ModeMapProps & { focusId: string; egos: Map<Depth, Ego> }) {
   const { model: m, slice: s, dm, focusId } = p;
   const camera = useCamera(FOCUS_BASE, p.camera);
   const rove = useRoving(camera.svg, ROVE);
@@ -741,13 +754,31 @@ function FocusMap(p: ModeMapProps & { focusId: string }) {
   const node = m.byId.get(focusId)!;
   // a node's neighbours are its links at its own level: file links for a file, module links for a module
   const depth = Math.max(1, RANK[node.kind]) as Depth;
-  const view = useMemo(() => viewAt(m, s, { depth, kind: p.kind, weak: p.weak, diff: p.diff, only: p.only }), [m, s, depth, p.kind, p.weak, p.diff, p.only]);
-  // one pass over the view's lines, once per view: a hub's thousand neighbours become 40 leaves and a count
-  const { left, right } = useMemo(() => {
-    const l: (readonly [string, MEdge])[] = [], r: (readonly [string, MEdge])[] = [];
-    for (const e of view.edges) { if (e.from === focusId) l.push([e.to, e]); else if (e.to === focusId) r.push([e.from, e]); }
-    return { left: column(l), right: column(r) };
-  }, [view, focusId]);
+  // the view at this depth, from the cache ModeMap keeps across focus changes: O(links) the first time at a depth,
+  // then O(1); a write into that cache is idempotent, so a repeated render computes the same entry
+  const { egos } = p;
+  const ego = useMemo(() => {
+    let e = egos.get(depth);
+    if (!e) {
+      const { edges } = viewAt(m, s, { depth, kind: p.kind, weak: p.weak, diff: p.diff, only: p.only });
+      const out = new Map<string, MEdge[]>(), into = new Map<string, MEdge[]>(), uses = new Map<string, number>();
+      for (const x of edges) {
+        (out.get(x.from) ?? out.set(x.from, []).get(x.from)!).push(x);
+        (into.get(x.to) ?? into.set(x.to, []).get(x.to)!).push(x);
+        uses.set(x.from, (uses.get(x.from) ?? 0) + x.count);
+      }
+      e = { edges, out, into, fan: fanIn(edges), uses };
+      egos.set(depth, e);
+    }
+    return e;
+    // the cache is keyed by what the view reads; p.diff's wrapper is new each render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [egos, depth]);
+  // a hub's thousand neighbours become 40 leaves and a count: O(deg log deg)
+  const { left, right } = useMemo(() => ({
+    left: column((ego.out.get(focusId) ?? []).map((e) => [e.to, e] as const)),
+    right: column((ego.into.get(focusId) ?? []).map((e) => [e.from, e] as const)),
+  }), [ego, focusId]);
   const [card, setCard] = useState<Card | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const size = useSize(wrap);
@@ -841,7 +872,7 @@ function FocusMap(p: ModeMapProps & { focusId: string }) {
           {hubLabel(shortName(node)).map((t, i) => <tspan key={i} x="0" dy={i ? 18 : 0}>{t}</tspan>)}
         </text>
       </svg>
-      {card && <HoverCard card={card} model={m} dm={dm} edges={view.edges} fan={fanIn(view.edges)} nameOf={nameOf} bounds={size} />}
+      {card && <HoverCard card={card} model={m} dm={dm} edges={ego.edges} fan={ego.fan} uses={ego.uses} nameOf={nameOf} bounds={size} />}
       <p className="sh-sr" aria-live="polite">{said}</p>
     </div>
   );

@@ -109,13 +109,13 @@ State chips share one vocabulary across header, panel and Ask: `Demo data` (demo
 
 Above 2,000 drawn elements the map is WebGL (`components/map/WebGLMap.tsx`). These rules keep it readable at 20k files and 100k links:
 
-- **Emphasis.** Hovering or selecting a node lights its own links and neighbours and fades everything else to 5% opacity. A node with no links lights alone, so it stands out. A trace lights its set the same way. The pointer leaving a node waits 120ms before the map un-fades.
+- **Emphasis.** Hovering or selecting a node lights its own links and neighbours and fades everything else to 5% opacity. A node with no links lights alone, so it stands out. A trace lights its set the same way. The pointer leaving a node waits 120ms before the map un-fades. Links drawn inside a bundle, or left out by the edge budget, still light the nodes at their other ends. A bundle lights only through the nodes whose links it holds, and its far end (a disc or a domain's hub) lights as context, without a label. A hub lights at most 5,000 of its links, and its hover card says how many of how many.
 - **Bundles by zoom.** The service level draws one line per service pair. Zoomed out, the module level draws one line per service pair and the file level one line per module pair, between the discs drawn for them, with width by the square root of the count. They split into single links past 110% (module) and 300% (file). Once split, they hold down to 10% under the mark. Clicking a bundle zooms to where it splits.
 - **Level hysteresis.** The level changes only once the zoom is 6% past a mark (60% and 140%), so a camera resting on a mark never swaps levels back and forth.
-- **Edge budget.** At most 15,000 single lines are drawn. The weakest by score, then weight, fold into their group pair's line, so no weight is lost.
+- **Edge budget.** At most 15,000 lines are drawn, single lines and bundles together. Single lines keep at least half of that. The weakest by score, then weight, fold into their group pair's line, also when the level is split. Past the budget the lightest bundles are left out, and the corner of the map counts the links not drawn.
 - **Weak links.** Links under 0.30 are hidden on the WebGL map too, and the legend's "Show weak links" toggle shows them.
 - **Recent links at density.** When more than a quarter of the drawn lines were added in the last 30 days, lime draws at normal width and 0.6 opacity instead of 1.5x width and 0.9. This keeps a busy month from turning the map into one lime mass.
-- **Focus view.** Double click, Enter or "Open focus view" opens the focus view over the WebGL canvas, and Back or Escape returns to the same camera. Each side shows the 40 most-linked neighbours and counts the rest ("+K more").
+- **Focus view.** Double click, "Open focus view" (node menu or details panel), or Enter with nothing else focused opens the focus view over the WebGL canvas. Back or Escape returns to the same camera: nothing moves it while the view is open. Clicking a neighbour, or picking one with `Cmd+K`, moves the view to it. Each side shows the 40 most-linked neighbours and counts the rest ("+K more").
 
 ## App shell (decision I9)
 

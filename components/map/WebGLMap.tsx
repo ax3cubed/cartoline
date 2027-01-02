@@ -22,7 +22,7 @@ import type { DomainMap } from "./domains";
 import type { MapControls } from "./ModeMap";
 import { HIDDEN_BELOW } from "./graphModel";
 import { bundleBy, splitFor, SPLIT_AT, type LinkCols } from "./lod";
-import { flips, focusSource, litOf, litOfSet, type EdgesOf, type Lit } from "./neighbourhood";
+import { flips, focusSource, litOf, litOfSet, type EdgesOf, type Lit, type PeersOf } from "./neighbourhood";
 import { bundleWidth, FILE_R, levelAfter, placed, placeOf, zoomOf, type DiffState, type Layout, type Level } from "./levels";
 
 export interface GLLevel {
@@ -47,7 +47,10 @@ export interface GLHover {
   level: Level;
   x: number;
   y: number;
-  bundle?: { count: number; a: string; b: string };
+  /** `over`: the line holds links past the edge budget of a split level, so zooming in does not split it. */
+  bundle?: { count: number; a: string; b: string; over?: boolean };
+  /** A node whose lit links were cut at LIT_CAP: how many are lit of how many. */
+  lit?: { shown: number; total: number };
 }
 
 export interface WebGLMapProps {
@@ -252,10 +255,10 @@ function build(GraphCtor: typeof Graph, lv: GLLevel, level: Level, L: Layout, cs
     }
   }
   const eid = (j: number) => s.links.id[j];
-  const addEdge = (key: string, a: string, b: string, o: { size: number; color: string; dotted: boolean; dashed?: boolean; lvl?: Level; recent?: boolean; gone?: boolean; count?: number; ga?: string; gb?: string }) => {
+  const addEdge = (key: string, a: string, b: string, o: { size: number; color: string; dotted: boolean; dashed?: boolean; lvl?: Level; recent?: boolean; gone?: boolean; count?: number; ga?: string; gb?: string; over?: boolean }) => {
     if (!g.hasNode(a) || !g.hasNode(b) || g.hasEdge(a, b)) return false;
     g.addDirectedEdgeWithKey(key, a, b, {
-      size: o.size, color: o.color, lvl: o.lvl, recent: o.recent, gone: o.gone, count: o.count, ga: o.ga, gb: o.gb,
+      size: o.size, color: o.color, lvl: o.lvl, recent: o.recent, gone: o.gone, count: o.count, ga: o.ga, gb: o.gb, over: o.over,
       // DESIGN.md link encoding: exact solid, likely dotted, guessed fainter dotted; removed (compare, 30 days) dashed
       dash: o.dashed ? 6 : o.dotted ? 2 : 1e5, gap: o.dashed ? 4 : o.dotted ? 3 : 1, // solid: one dash longer than any line
     });
@@ -266,12 +269,17 @@ function build(GraphCtor: typeof Graph, lv: GLLevel, level: Level, L: Layout, cs
   const fresh = (j: number) => c.recentOn && !lv.diff && !!lv.recent?.[j];
   // the groups links bundle between: domains at service level (group by domain, between their hubs), and zoomed out
   // past the split mark, services at module level and modules at file level (between the discs drawn for them)
+  // past the split mark the level's groups still take the lines over the edge budget, so none vanish uncounted
   let groupOf: ((i: number) => string | undefined) | null = null, endOf: (grp: string) => string | undefined = (grp) => `ctx:${grp}`;
+  let foldOf: ((i: number) => string | undefined) | undefined;
   if (level === "service") {
     const dm = c.group ? c.dm : null;
     if (dm) { groupOf = (i) => { const d = dm.domainOf(n.id[i]); return d && dm.hub(d.id) ? d.id : undefined; }; endOf = (grp) => dm.hub(grp); }
-  } else if (!c.split) groupOf = level === "module" ? (i) => lv.service(i) || undefined : (i) => lv.holder?.(i) || undefined;
-  const B = bundleBy(s.links as LinkCols, n.id.length, groupOf ?? (() => undefined), { keep, recent: fresh });
+  } else {
+    const lg = level === "module" ? (i: number) => lv.service(i) || undefined : (i: number) => lv.holder?.(i) || undefined;
+    if (c.split) foldOf = lg; else groupOf = lg;
+  }
+  const B = bundleBy(s.links as LinkCols, n.id.length, groupOf ?? (() => undefined), { keep, recent: fresh, foldOf });
   // DESIGN.md: added in the last 30 days is lime. When recent lines are a large share of what is drawn (a busy month,
   // a young repository) the loud lime turns the map into one green mass, so past RECENT_LOUD it softens. O(E).
   let recentN = 0;
@@ -288,18 +296,21 @@ function build(GraphCtor: typeof Graph, lv: GLLevel, level: Level, L: Layout, cs
   }
   // a bundle: one line per ordered pair of groups, its width by count; in compare it takes its links' state when
   // they agree, else reads as changed
+  // keyed by the interned group indices, never by names: a directory may be called "x>y", and two pairs must never
+  // share a key
   const keys: string[] = [];
-  const pairs = new Set<string>();
+  const pairs = new Set<number>();
+  const G = B.groups.length;
   B.bundles.forEach((x, k) => {
     const ga = B.groups[x.ga], gb = B.groups[x.gb];
-    const key = `${level === "service" ? "bundle" : "lod"}:${ga}>${gb}`;
+    const key = `${level === "service" ? "bundle" : "lod"}:${x.ga}:${x.gb}`;
     keys[k] = key;
     const a = endOf(ga), b = endOf(gb);
     if (!a || !b) return;
     let st: DiffState | undefined;
     if (lv.diff) { st = lv.diff.link[x.js[0]]; for (const j of x.js) if (lv.diff.link[j] !== st) { st = "changed"; break; } }
     const ec = st ? alpha(css(DIFF[st]), st === "unchanged" ? 0.25 : 0.6) : x.recent ? lime : alpha(css("--edge"), x.best === "guessed" ? 0.35 : 0.6);
-    if (addEdge(key, a, b, { size: bundleWidth(x.w, lineW), color: ec, dotted: x.best !== "exact", dashed: st === "removed", recent: x.recent, count: x.count, ga, gb })) pairs.add(`${ga}>${gb}`);
+    if (addEdge(key, a, b, { size: bundleWidth(x.w, lineW), color: ec, dotted: x.best !== "exact", dashed: st === "removed", recent: x.recent, count: x.count, ga, gb, over: !groupOf })) pairs.add(x.ga * G + x.gb);
   });
   // hovering a node lights the bundles it stands behind: node id -> bundle line keys, O(links bundled)
   const via = new Map<string, string[]>();
@@ -308,14 +319,35 @@ function build(GraphCtor: typeof Graph, lv: GLLevel, level: Level, L: Layout, cs
     const es = ks.map((k) => keys[k]).filter((e) => g.hasEdge(e));
     if (es.length) via.set(n.id[i], es);
   }
+  // links drawn as no line of their own (bundled, or past the budget): hovering a node still lights the nodes at their
+  // other ends. A CSR index over node indices, built on the first hover of this graph, O(n + links) once, no strings.
+  const undrawn = (cb: (j: number) => void) => { for (const x of B.bundles) for (const j of x.js) cb(j); for (const j of B.rest) cb(j); };
+  let csr: { off: Int32Array; adj: Int32Array } | null = null;
+  const index = new Map<string, number>();
+  const peers: PeersOf = (id, cb) => {
+    if (!csr) {
+      const N = n.id.length, off = new Int32Array(N + 1);
+      undrawn((j) => { off[s.links.from[j] + 1]++; off[s.links.to[j] + 1]++; });
+      for (let i = 0; i < N; i++) off[i + 1] += off[i];
+      const adj = new Int32Array(off[N]), at = off.slice(0, N);
+      undrawn((j) => { const a = s.links.from[j], b = s.links.to[j]; adj[at[a]++] = b; adj[at[b]++] = a; });
+      for (let i = 0; i < N; i++) if (on[i] === 1) index.set(n.id[i], i);
+      csr = { off, adj };
+    }
+    const i = index.get(id);
+    if (i === undefined) return;
+    for (let t = csr.off[i]; t < csr.off[i + 1]; t++) if (on[csr.adj[t]] === 1) cb(n.id[csr.adj[t]]);
+  };
+  const gix = new Map(B.groups.map((x, k) => [x, k] as const));
   // removed in the window: a coral ghost, dashed, where no live line joins the two nodes (or their groups)
   if (c.recentOn && lv.gone && !lv.diff) {
     const gs = lv.gone; // over this level's nodes, so its indices are this slice's
     for (let j = 0; j < gs.links.id.length; j++) {
       const fa = gs.links.from[j], fb = gs.links.to[j];
       if (on[fa] !== 1 || on[fb] !== 1 || (!c.weak && gs.links.score[j] < HIDDEN_BELOW)) continue;
-      const ga = groupOf?.(fa), gb = groupOf?.(fb);
-      if (ga && gb && ga !== gb && pairs.has(`${ga}>${gb}`)) continue;
+      // only the level's own bundles stand for a pair; past the split a ghost draws even where overflow folded
+      const ga = gix.get(groupOf?.(fa) ?? ""), gb = gix.get(groupOf?.(fb) ?? "");
+      if (ga !== undefined && gb !== undefined && ga !== gb && pairs.has(ga * G + gb)) continue;
       addEdge(`gone:${gs.links.id[j]}`, gs.nodes.id[fa], gs.nodes.id[fb], { size: bundleWidth(gs.links.weight[j], lineW), color: alpha(css("--down"), 0.6), dotted: false, dashed: true, gone: true });
     }
   }
@@ -360,11 +392,12 @@ function build(GraphCtor: typeof Graph, lv: GLLevel, level: Level, L: Layout, cs
   }
   // satellites take their places from the nodes they belong to
   for (const [id, t] of targets(g, L, c)) g.mergeNodeAttributes(id, { x: t.x, y: t.y, size: t.size });
-  return Object.assign(g, { _via: via, _doms: doms }) as Tag;
+  // what the budget left undrawn, for the badge: the map never hides links without saying how many
+  return Object.assign(g, { _via: via, _doms: doms, _peers: peers, _hidden: B.dropped }) as Tag;
 }
 
 /** A built graph and what the map keeps on it: what it was built from, its bundles by node, its domain names. */
-type Tag = Graph & { _of?: unknown; _dm?: unknown; _mode?: GLMode; _alt?: unknown; _via?: Map<string, string[]>; _doms?: string[] };
+type Tag = Graph & { _of?: unknown; _dm?: unknown; _mode?: GLMode; _alt?: unknown; _via?: Map<string, string[]>; _doms?: string[]; _peers?: PeersOf; _hidden?: number };
 
 /** Domain names show in the network layout with grouping on. */
 const domLabel = (c: Pick<Ctx, "mode" | "group">) => (c.mode === "network" && c.group ? "visible" : "hidden");
@@ -404,6 +437,7 @@ interface St {
 export default function WebGLMap(p: WebGLMapProps) {
   const box = useRef<HTMLDivElement>(null);
   const zoomEl = useRef<HTMLSpanElement>(null);
+  const hiddenEl = useRef<HTMLSpanElement>(null);
   const S = useRef<St | null>(null);
   const props = useRef(p);
   props.current = p;
@@ -511,14 +545,16 @@ vec4 layer_ring(vec4 v_fillColor, float v_ring) {
         }
         const hover = cur.hover && g.hasNode(cur.hover) ? cur.hover : null;
         const src = focusSource({ hover, sel: selId, trace: pr.trace });
-        const edgesOf: EdgesOf = (node, cb) => g.forEachEdge(node, (e, _a, s, t) => cb(e, s, t));
+        // a bundle (it has a count) is no line of the node's own: a domain hub touches every bundle of its domain, but
+        // lights only those its own links are in, through `via`, and the bundle's far hub lights as context
+        const edgesOf: EdgesOf = (node, cb) => g.forEachEdge(node, (e, a, s, t) => { if (!a.count) cb(e, s, t); });
         const via = g._via;
         const viaOf: EdgesOf | undefined = via && ((node, cb) => { for (const e of via.get(node) ?? []) if (g.hasEdge(e)) cb(e, g.source(e), g.target(e)); });
-        const next = !src ? null : src.kind === "node" ? litOf(src.id, edgesOf, viaOf) : litOfSet(src.ids, (id) => g.hasNode(id), edgesOf);
+        const next = !src ? null : src.kind === "node" ? litOf(src.id, edgesOf, viaOf, undefined, g._peers) : litOfSet(src.ids, (id) => g.hasNode(id), edgesOf);
         const f = flips(swapped ? null : cur.lit, next);
         if (swapped || f.mode === "enter" || f.mode === "exit") {
           const faded: string[] = [], near: string[] = [], plain: string[] = [];
-          g.forEachNode((id) => (next && !next.nodes.has(id) ? faded : next && id !== next.focus ? near : plain).push(id));
+          g.forEachNode((id) => (next && !next.nodes.has(id) ? faded : next && id !== next.focus && !next.ctx.has(id) ? near : plain).push(id));
           sg.setNodesState(faded, { faded: true, near: false });
           sg.setNodesState(near, { faded: false, near: true });
           sg.setNodesState(plain, { faded: false, near: false });
@@ -533,8 +569,12 @@ vec4 layer_ring(vec4 v_fillColor, float v_ring) {
           sg.setEdgesState(f.fadeE, { faded: true });
           sg.setEdgesState(f.unfadeE, { faded: false });
           // the old focus, still lit, is a neighbour now; the new one is lit but not its own neighbour
-          if (prev.focus && next.nodes.has(prev.focus)) sg.setNodeState(prev.focus, { near: prev.focus !== next.focus });
+          if (prev.focus && next.nodes.has(prev.focus)) sg.setNodeState(prev.focus, { near: prev.focus !== next.focus && !next.ctx.has(prev.focus) });
           if (next.focus) sg.setNodeState(next.focus, { near: false });
+          // context (a bundle's far end) is lit but no neighbour; a node leaving the context and staying lit is one.
+          // O(|ctx|), a handful of discs or hubs.
+          for (const id of next.ctx) if (g.hasNode(id)) sg.setNodeState(id, { near: false });
+          for (const id of prev.ctx) if (!next.ctx.has(id) && next.nodes.has(id) && id !== next.focus && g.hasNode(id)) sg.setNodeState(id, { near: true });
         }
         cur.lit = next;
         cur.litG = g;
@@ -570,7 +610,8 @@ vec4 layer_ring(vec4 v_fillColor, float v_ring) {
         clearTimeout(cur.leave);
         cur.hover = node;
         emph();
-        props.current.onHover?.({ kind: "node", id: node, level: lvOf(node), ...page(event) });
+        const l = cur.lit;
+        props.current.onHover?.({ kind: "node", id: node, level: lvOf(node), ...page(event), lit: l && l.focus === node && l.truncated ? { shown: l.shown, total: l.total } : undefined });
       });
       sigma.on("leaveNode", () => {
         const cur = S.current!;
@@ -583,7 +624,7 @@ vec4 layer_ring(vec4 v_fillColor, float v_ring) {
       sigma.on("enterEdge", ({ edge, event }) => {
         const a = attrs(edge);
         if (a.gone) return;
-        props.current.onHover?.({ kind: "edge", id: edge, level: S.current!.level, ...page(event), bundle: a.count ? { count: a.count as number, a: a.ga as string, b: a.gb as string } : undefined });
+        props.current.onHover?.({ kind: "edge", id: edge, level: S.current!.level, ...page(event), bundle: a.count ? { count: a.count as number, a: a.ga as string, b: a.gb as string, over: !!a.over } : undefined });
       });
       sigma.on("leaveEdge", () => props.current.onHover?.(null));
       sigma.on("clickEdge", ({ edge }) => {
@@ -591,7 +632,7 @@ vec4 layer_ring(vec4 v_fillColor, float v_ring) {
         if (a.gone) return;
         // a bundle is no link: clicking one zooms to where it splits, over the middle of the two groups
         if (a.count) {
-          if (!edge.startsWith("lod:") || cur.level === "service") return;
+          if (!edge.startsWith("lod:") || cur.level === "service" || a.over) return;
           const g = cur.sigma.getGraph();
           const s = cur.sigma.getNodeDisplayData(g.source(edge)), t = cur.sigma.getNodeDisplayData(g.target(edge));
           if (s && t) void cur.sigma.getCamera().animate({ x: (s.x + t.x) / 2, y: (s.y + t.y) / 2, ratio: 50 / (SPLIT_AT[cur.level] * 1.05) }, { duration: motionReduced() ? 0 : 400 });
@@ -687,6 +728,11 @@ vec4 layer_ring(vec4 v_fillColor, float v_ring) {
       // FE-08's gate is timed from the data's arrival to the first drawn level (LiveMap marks the arrival)
       if (g.order && !performance.getEntriesByName("cartoline:map-drawn").length) sigma.once("afterRender", () => performance.mark("cartoline:map-drawn"));
     }
+    // the links the edge budget left undrawn: counted where the zoom is shown, so the map never hides them silently
+    if (hiddenEl.current) {
+      const h = g._hidden ?? 0;
+      hiddenEl.current.textContent = h ? `${h.toLocaleString()} ${h === 1 ? "link" : "links"} not drawn · hover a node for its neighbours` : "";
+    }
     // domain names follow the mode without a rebuild: O(domains)
     const show = domLabel({ mode, group });
     for (const id of g._doms ?? []) if (g.getNodeAttribute(id, "lv0") !== show) g.setNodeAttribute(id, "lv0", show);
@@ -725,7 +771,9 @@ vec4 layer_ring(vec4 v_fillColor, float v_ring) {
   useEffect(() => { S.current?.emph(); }, [sel?.id, sel?.level, trace]);
 
   // fly to the selection; a bump that came before sigma or the layout was ready flies once they are
-  const flown = useRef(0);
+  // starts at the tick this map mounts with: a remount (table and back, side by side, a lost context) keeps the
+  // camera it restored instead of flying back to an old pick
+  const flown = useRef(p.focus ?? 0);
   useEffect(() => {
     const cur = S.current;
     if (!cur || !focus || focus === flown.current || !sel || !L) return;
@@ -767,7 +815,7 @@ vec4 layer_ring(vec4 v_fillColor, float v_ring) {
     <div className="lm-gl" aria-hidden>
       <div ref={box} className="lm-gl-stage" />
       {failed && <p className="lm-note">This browser can&apos;t draw the map in WebGL.</p>}
-      <span ref={zoomEl} className="lm-gl-zoom" />
+      <span className="lm-gl-zoom"><span ref={hiddenEl} className="lm-gl-hidden" /><span ref={zoomEl} /></span>
     </div>
   );
 }

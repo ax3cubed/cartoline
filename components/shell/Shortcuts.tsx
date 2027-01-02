@@ -8,7 +8,9 @@ import { isTyping } from "@/lib/keys";
 import { KEYMAP_CHANGED, actionOf, fire, getKeymap, useAction } from "./keymap";
 import "./shortcutHelp.css";
 
-/** Shortcuts that only mean something on the element that has focus (the map walk reads them itself). */
+/** Shortcuts that only mean something on the element that has focus (the map walk reads them itself). With nothing
+ * focused (the page itself, as after a click on the WebGL canvas, which cannot take focus) `focus` fires here, so
+ * Enter opens the selection's focus view on either map; arrows keep scrolling the page. */
 const LOCAL = new Set(["move", "focus", "link"]);
 
 export default function Shortcuts() {
@@ -18,7 +20,8 @@ export default function Shortcuts() {
       if (e.defaultPrevented || e.isComposing || isTyping(e.target)) return;
       if (document.querySelector("dialog[open]")) return; // a dialog owns the keyboard; Esc closes it natively
       const hit = actionOf(e);
-      if (!hit || LOCAL.has(hit.id)) return;
+      const onPage = e.target === document.body || e.target === document.documentElement;
+      if (!hit || (LOCAL.has(hit.id) && !(hit.id === "focus" && onPage))) return;
       e.preventDefault();
       fire(hit);
     };

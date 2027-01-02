@@ -1,7 +1,8 @@
 // Level of detail inside a level, for the WebGL map: zoomed out, the links between two groups (services at module
 // level, modules at file level, domains at service level) draw as one line whose width counts them; zoomed in past a
-// split mark they draw one by one. Also the edge budget: past MAX_EDGES single lines, the weakest fold into their
-// group pair's line, so weight is conserved and the map never draws a hairball. Pure, so `pnpm check` runs it
+// split mark they draw one by one. Also the edge budget: at most MAX_EDGES lines in all; past it the weakest single
+// lines fold into their group pair's line and the lightest bundles are counted, not drawn, so the map never draws a
+// hairball and never hides a link without saying how many. Pure, so `pnpm check` runs it
 // (lod.check.ts). Everything here runs inside a cache-miss graph build, never per frame.
 import type { Level } from "./levels.ts";
 
@@ -11,7 +12,7 @@ export const SPLIT_AT: Record<Exclude<Level, "service">, number> = { module: 110
 /** Once split, a level stays split until the zoom falls this far under the mark, so a camera resting on it never
  * flickers between the two. */
 export const SPLIT_BAND = 0.1;
-/** At most this many single lines are drawn; the rest fold into bundles. */
+/** At most this many lines are drawn, single lines and bundles together. */
 export const MAX_EDGES = 15_000;
 
 /** Whether `level` draws its links one by one at `zoomPct`, given whether it did before. O(1). */
@@ -57,8 +58,11 @@ export interface Bundled {
   bundles: Bundle[];
   /** Node index -> the bundles holding one of its links: hovering a node lights them. */
   via: Map<number, number[]>;
-  /** Links over the budget with no group pair to fold into (inside one group, or an end in none). */
+  /** How many kept links are drawn as no line at all: past the budget with no group pair to fold into, or in a
+   * bundle past the bundle budget. The map says so; none is lost without a count. */
   dropped: number;
+  /** Those links, as indices into the columns, so a hover can still light the nodes at their ends. */
+  rest: number[];
 }
 
 export interface BundleOpts {
@@ -66,8 +70,11 @@ export interface BundleOpts {
   keep?: (j: number) => boolean;
   /** Whether link `j` is in the 30-day highlight. */
   recent?: (j: number) => boolean;
-  /** Most single lines; default MAX_EDGES. */
+  /** Most lines drawn, single lines and bundles together; default MAX_EDGES. */
   budget?: number;
+  /** The groups single lines past the budget fold into, when `groupOf` gives none (a split level keeps its links one
+   * by one, but the overflow still folds into its group pair instead of vanishing). Defaults to `groupOf`. */
+  foldOf?: (i: number) => string | undefined;
 }
 
 /** (score, weight) descending, then index ascending: which single lines the budget keeps. */
@@ -93,19 +100,25 @@ export function selectTop(xs: number[], k: number, cmp: (a: number, b: number) =
 
 /**
  * Groups links by the ordered pair of groups their ends sit in. `groupOf(i)` names node `i`'s group, or undefined for
- * none. Time O(n + L), memory O(G + B + L) with numeric keys (no string per link). A bundle of one link stays that link.
+ * none. A bundle of one link stays that link. The budget bounds every line drawn: single lines keep at least half of
+ * it, the weakest of the rest fold into their `foldOf` pair, and past the budget the lightest bundles are counted in
+ * `dropped` instead of drawn, so `fine.length + bundles.length <= budget` always. Time O(n + L) on average (selection,
+ * not a sort), memory O(n + G + B + L) with numeric keys (no string per link).
  */
 export function bundleBy(c: LinkCols, n: number, groupOf: (i: number) => string | undefined, o: BundleOpts = {}): Bundled {
-  const budget = o.budget ?? MAX_EDGES;
+  const budget = Math.max(0, o.budget ?? MAX_EDGES);
   const groups: string[] = [], gix = new Map<string, number>();
-  const gid = new Int32Array(n).fill(-1);
-  for (let i = 0; i < n; i++) {
-    const g = groupOf(i);
-    if (g === undefined || g === "") continue;
+  const intern = (g: string | undefined) => {
+    if (g === undefined || g === "") return -1;
     let k = gix.get(g);
     if (k === undefined) { k = groups.length; groups.push(g); gix.set(g, k); }
-    gid[i] = k;
-  }
+    return k;
+  };
+  const gid = new Int32Array(n);
+  for (let i = 0; i < n; i++) gid[i] = intern(groupOf(i));
+  let fid = gid;
+  if (o.foldOf) { fid = new Int32Array(n); for (let i = 0; i < n; i++) fid[i] = intern(o.foldOf(i)); }
+  // pair keys: ga * G + gb, with G fixed now that every group is interned (< 2^53 for any real G)
   const G = groups.length;
   let bundles: Bundle[] = [];
   const pair = new Map<number, number>();
@@ -119,6 +132,7 @@ export function bundleBy(c: LinkCols, n: number, groupOf: (i: number) => string 
     if (o.recent?.(j)) x.recent = true;
   };
   let fine: number[] = [];
+  const rest: number[] = [];
   const m = c.from.length;
   for (let j = 0; j < m; j++) {
     if (o.keep && !o.keep(j)) continue;
@@ -137,30 +151,38 @@ export function bundleBy(c: LinkCols, n: number, groupOf: (i: number) => string 
     }
     bundles = kept;
   }
-  // the budget: the strongest single lines stay; the rest fold into their pair, made on demand
-  let dropped = 0;
-  if (fine.length > budget) {
-    selectTop(fine, budget, before(c));
-    const rest = fine.slice(budget);
-    fine = fine.slice(0, budget);
-    for (const j of rest) {
-      const ga = gid[c.from[j]], gb = gid[c.to[j]];
-      if (ga < 0 || gb < 0 || ga === gb) dropped++;
+  // the budget on single lines: the strongest stay; the rest fold into their pair, made on demand, or are counted.
+  // Folding can make new pairs, which take room from the single lines, so this repeats until it holds; the cap only
+  // shrinks and never goes under half the budget, so it ends, each pass O(fine) and the first the only large one.
+  const half = budget >> 1;
+  for (let cap = Math.max(half, budget - bundles.length); fine.length > cap; cap = Math.max(half, budget - bundles.length)) {
+    selectTop(fine, cap, before(c));
+    for (let t = cap; t < fine.length; t++) {
+      const j = fine[t];
+      const ga = fid[c.from[j]], gb = fid[c.to[j]];
+      if (ga < 0 || gb < 0 || ga === gb) rest.push(j);
       else fold(j, ga, gb);
     }
+    fine.length = cap;
   }
+  // the budget on bundles: the heaviest stay, in their first-seen order; the rest are counted, not drawn
+  const room = budget - fine.length;
+  if (bundles.length > room) {
+    const order = bundles.map((_, k) => k);
+    selectTop(order, room, (a, b) => bundles[b].w - bundles[a].w || bundles[b].count - bundles[a].count || a - b);
+    const keep = new Uint8Array(bundles.length);
+    for (let t = 0; t < room; t++) keep[order[t]] = 1;
+    const kept: Bundle[] = [];
+    bundles.forEach((b, k) => { if (keep[k]) kept.push(b); else for (const j of b.js) rest.push(j); });
+    bundles = kept;
+  }
+  // node -> bundles: bundles are visited in index order, so a repeat is always the last entry (no set, no array)
   const via = new Map<number, number[]>();
-  const seen = new Set<number>();
-  bundles.forEach((b, k) => {
-    for (const j of b.js) {
-      for (const i of [c.from[j], c.to[j]]) {
-        const key = k * n + i;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const arr = via.get(i);
-        if (arr) arr.push(k); else via.set(i, [k]);
-      }
-    }
-  });
-  return { groups, fine, bundles, via, dropped };
+  const add = (i: number, k: number) => {
+    const arr = via.get(i);
+    if (!arr) via.set(i, [k]);
+    else if (arr[arr.length - 1] !== k) arr.push(k);
+  };
+  for (let k = 0; k < bundles.length; k++) for (const j of bundles[k].js) { add(c.from[j], k); add(c.to[j], k); }
+  return { groups, fine, bundles, via, dropped: rest.length, rest };
 }

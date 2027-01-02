@@ -81,8 +81,11 @@ const cols = (links: [number, number, number, LinkLevel, number][]): LinkCols =>
   const c = cols(links);
   const groupOf = (i: number) => (i < 20 ? undefined : `g${i % G}`);
   const free = bundleBy(c, n, groupOf, { budget: 1e9 });
-  const tight = bundleBy(c, n, groupOf, { budget: 100 });
-  assert.equal(tight.fine.length, 100);
+  const budget = 200;
+  const tight = bundleBy(c, n, groupOf, { budget });
+  // the budget bounds every line drawn, and single lines keep at least half of it
+  assert.ok(tight.fine.length + tight.bundles.length <= budget, "fine + bundles stay within the budget");
+  assert.ok(tight.fine.length >= budget / 2);
   // every kept line is at least as strong as every line it beat
   const kept = new Set(tight.fine);
   const key = (j: number) => [c.score[j], c.weight[j]];
@@ -91,13 +94,12 @@ const cols = (links: [number, number, number, LinkLevel, number][]): LinkCols =>
     const [s, w] = key(j), [s0, w0] = key(worstKept);
     assert.ok(s < s0 || (s === s0 && w <= w0), "a dropped or folded line is no stronger than the weakest kept");
   }
-  // weight is conserved: fine + bundles + dropped lines' weight equals the total
+  // no link is lost without a count: fine + bundles + rest covers every link exactly once, so weight is conserved
   const total = c.weight as number[];
   const sum = (js: Iterable<number>) => { let t = 0; for (const j of js) t += total[j]; return t; };
-  const inBundles = tight.bundles.reduce((t, b) => t + b.w, 0);
-  const droppedW = free.fine.filter((j) => !kept.has(j)).filter((j) => { const a = groupOf(c.from[j]), b = groupOf(c.to[j]); return !a || !b || a === b; });
-  assert.equal(droppedW.length, tight.dropped);
-  assert.equal(sum(tight.fine) + inBundles + sum(droppedW), sum(total.keys()));
+  const all = [...tight.fine, ...tight.bundles.flatMap((b) => b.js), ...tight.rest].sort((a, b) => a - b);
+  assert.deepEqual(all, [...total.keys()]);
+  assert.equal(tight.dropped, tight.rest.length);
   // a folded pair's weight is its links' weights
   for (const b of tight.bundles) assert.equal(b.w, sum(b.js));
   assert.ok(MAX_EDGES >= 10_000);
@@ -161,6 +163,56 @@ const cols = (links: [number, number, number, LinkLevel, number][]): LinkCols =>
   assert.equal(now.size, [...old.values()].filter((e) => e.js.length > 1).length);
 }
 
+// split (no groups drawn) and over budget: the overflow folds into the fold grouping's pairs, never vanishes silently
+{
+  let seed = 41;
+  const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  const n = 500, m = 4000;
+  const c = cols(Array.from({ length: m }, () => [rnd(n), rnd(n), 1, "exact", rnd(100) / 100] as [number, number, number, LinkLevel, number]));
+  const holder = (i: number) => `m${i % 25}`;
+  const lost = bundleBy(c, n, () => undefined, { budget: 1000 });
+  assert.equal(lost.bundles.length, 0);
+  assert.equal(lost.dropped, m - 1000, "with nothing to fold into, the overflow is counted");
+  const split = bundleBy(c, n, () => undefined, { budget: 1000, foldOf: holder });
+  assert.ok(split.fine.length >= 500 && split.fine.length + split.bundles.length <= 1000);
+  assert.ok(split.bundles.length > 0, "the overflow folds into holder pairs");
+  // only links inside one holder, or past the bundle budget, are counted as not drawn
+  const crossing = split.rest.filter((j) => holder(c.from[j]) !== holder(c.to[j])).length;
+  assert.ok(crossing === 0 || split.fine.length + split.bundles.length === 1000, "a crossing link goes uncounted only past the bundle budget");
+  assert.equal(split.fine.length + split.bundles.reduce((t, b) => t + b.count, 0) + split.dropped, m);
+  // every via entry is a bundle holding one of the node's links, listed once, in order
+  for (const [i, ks] of split.via) {
+    for (let t = 1; t < ks.length; t++) assert.ok(ks[t] > ks[t - 1]);
+    for (const k of ks) assert.ok(split.bundles[k].js.some((j) => c.from[j] === i || c.to[j] === i));
+  }
+}
+
+// scale: 100k links over 20k nodes in 2000 groups (many weak pairs): the bundles are budgeted too
+{
+  // mulberry32: the LCG above repeats in its low bits, which `i % 2000` would read as structure
+  let seed = 29;
+  const rnd = (n: number) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
+  };
+  const n = 20_000, m = 100_000;
+  const from = new Int32Array(m), to = new Int32Array(m), weight = new Float64Array(m), score = new Float64Array(m);
+  const level: LinkLevel[] = new Array(m);
+  for (let j = 0; j < m; j++) { from[j] = rnd(n); to[j] = rnd(n); weight[j] = 1 + rnd(4); score[j] = rnd(100) / 100; level[j] = "exact"; }
+  const names = Array.from({ length: 2000 }, (_, g) => `g${g}`);
+  const keep = (j: number) => score[j] >= 0.3;
+  for (const [label, o] of [["bundled", {}], ["split", { foldOf: (i: number) => names[i % 2000] }]] as const) {
+    const t0 = performance.now();
+    const r = label === "bundled" ? bundleBy({ from, to, weight, level, score }, n, (i) => names[i % 2000], { keep }) : bundleBy({ from, to, weight, level, score }, n, () => undefined, { keep, ...o });
+    const ms = performance.now() - t0;
+    assert.ok(r.fine.length + r.bundles.length <= MAX_EDGES, `${label}: ${r.fine.length} + ${r.bundles.length} lines`);
+    assert.ok(ms < 1500, `${label}: bundleBy took ${ms.toFixed(0)} ms`);
+    if (process.env.LOD_BENCH) console.log(`lod ${label}: ${ms.toFixed(0)} ms, fine ${r.fine.length}, bundles ${r.bundles.length}, dropped ${r.dropped}`);
+  }
+}
+
 // scale: 100k links over 20k nodes in 200 groups, well inside one frame budget's order of magnitude
 {
   let seed = 23;
@@ -174,7 +226,7 @@ const cols = (links: [number, number, number, LinkLevel, number][]): LinkCols =>
   const r = bundleBy({ from, to, weight, level, score }, n, (i) => names[i % 200], { keep: (j) => score[j] >= 0.3 });
   const ms = performance.now() - t0;
   assert.ok(r.bundles.length <= 200 * 200);
-  assert.ok(r.fine.length <= MAX_EDGES);
+  assert.ok(r.fine.length + r.bundles.length <= MAX_EDGES);
   assert.ok(ms < 1500, `bundleBy took ${ms.toFixed(0)} ms`);
 }
 

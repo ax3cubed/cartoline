@@ -47,8 +47,9 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 ### Changed
 
 - WebGL map: links under 0.30 are hidden unless "Show weak links" is on in the legend, which now
-  shows on the WebGL map too. At most 15,000 single lines are drawn; the weakest fold into their
-  group's line. When most drawn links are from the last 30 days, their lime is softer.
+  shows on the WebGL map too. At most 15,000 lines are drawn in all; the weakest fold into their
+  group's line, and the map counts any link it leaves out. When most drawn links are from the
+  last 30 days, their lime is softer.
 - WebGL map: a plain click selects without moving the camera; search, pins and links still fly to
   the node. The level changes a little past each zoom mark, so it no longer flickers on a mark.
 - The focus view shows the 40 most-linked neighbours on each side and counts the rest.
@@ -58,7 +59,7 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 - `GET …/source` no longer answers an empty page when the first line asked for is over 64 KB: it
   sends that line cut at a character boundary, so a reader can page past it.
 - Picking a concept or an operation in search on the map opens Concepts or Contracts instead of
-  looking for a node with that id.
+  looking for a node with that id. Picking a symbol opens the file that defines it.
 - The + and - keys zoom the WebGL map.
 - Panning the WebGL map at file level no longer redraws every line on every frame.
 

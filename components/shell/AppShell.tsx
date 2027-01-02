@@ -16,6 +16,7 @@ import Toasts from "./Toasts";
 import Shortcuts from "./Shortcuts";
 import { useAction } from "./keymap";
 import { useIndexState } from "./useIndexState";
+import type { SearchResult } from "@/lib/api";
 import { useLive, useWorkspaces } from "@/lib/api/live";
 import "./shell.css";
 
@@ -36,7 +37,7 @@ export const ASK_EVENT = "cartoline:ask";
  * The top bar (decision I9): brand, workspace switcher, index status, view tabs, search, Ask, activity, settings.
  * `onPick` receives what the search palette picked (a node id on the map). `extra` is a slot before Ask (the map's pins).
  */
-export default function AppShell({ onPick, extra }: { onPick?: (id: string, kind: string) => void; extra?: ReactNode }) {
+export default function AppShell({ onPick, extra }: { onPick?: (id: string, kind: string, hit: SearchResult) => void; extra?: ReactNode }) {
   const raw = usePath();
   const path = raw.length > 1 ? raw.replace(/\/$/, "") : raw;
   const router = useRouter();

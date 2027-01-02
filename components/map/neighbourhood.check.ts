@@ -35,6 +35,20 @@ const sorted = (s: Iterable<string>) => [...s].sort();
   const via: EdgesOf = (n, cb) => { if (n === "a") cb("lod:A>B", "ctx:A", "ctx:B"); };
   const v = litOf("a", g.edgesOf, via);
   assert.ok(v.edges.has("lod:A>B") && v.nodes.has("ctx:A") && v.nodes.has("ctx:B"));
+  assert.deepEqual(sorted(v.ctx), ["ctx:A", "ctx:B"], "a bundle's ends light as context, not as neighbours");
+  assert.equal(v.truncated, false);
+  // a hub past the cap says so, with its full count
+  assert.equal(capped.truncated, true);
+  assert.equal(capped.total, 50);
+  // `peers`: links drawn as no line still light the node at their other end, as a neighbour
+  const peers = (n: string, cb: (x: string) => void) => { if (n === "lone") { cb("a"); cb("ctx:A"); } };
+  const p = litOf("lone", g.edgesOf, via, undefined, peers);
+  assert.deepEqual(sorted(p.nodes), ["a", "ctx:A", "lone"]);
+  assert.equal(p.edges.size, 0);
+  assert.equal(p.total, 2);
+  // a node that is both a bundle's end and a peer is a neighbour
+  const both = litOf("a", g.edgesOf, via, undefined, (n, cb) => cb("ctx:A"));
+  assert.ok(both.nodes.has("ctx:A") && !both.ctx.has("ctx:A") && both.ctx.has("ctx:B"));
 }
 
 // a trace lights its nodes and only the lines with both ends traced; ids not in the graph are skipped
