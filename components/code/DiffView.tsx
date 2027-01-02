@@ -128,6 +128,8 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
     return r;
   }, [d, whole, opened]);
   const split = mode === "split" && width >= SPLIT_MIN;
+  // ponytail: split fits the panel and each side cuts its long lines (both sides must stay in view); Inline scrolls
+  // sideways to show them whole. Per-side horizontal scroll if that proves too little.
   // the widest line loaded, so a long line scrolls sideways instead of being clipped. O(rows loaded), once a page
   const widest = useMemo(() => {
     let w = 0;
@@ -189,6 +191,7 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
           <button type="button" aria-pressed={mode === "inline"} onClick={() => onMode("inline")}>Inline</button>
           <button type="button" aria-pressed={mode === "split"} onClick={() => onMode("split")} title={width < SPLIT_MIN ? "Shown inline: the panel is too narrow to split" : undefined}>Split</button>
         </div>
+        {mode === "split" && !split && <span className="code-msg" role="status">Too narrow to split: drag the panel wider, collapse a side panel or widen the window</span>}
         {onOpen && d.new && <button type="button" className="btn" onClick={() => onOpen(d.new!.commit.sha)}><FileCode size={14} aria-hidden />View file</button>}
         {onClose && <button type="button" className="btn" onClick={onClose} aria-label="Close the diff"><X size={14} aria-hidden /></button>}
       </div>
@@ -207,7 +210,7 @@ export default function DiffView({ ws, node, commit, base, mode, onMode, onOpen,
       ) : (
         <div ref={box} className={`code-scroll diff-scroll${split ? " is-split" : ""}`} tabIndex={0} role="region" aria-label={`Diff of ${title}`}
           onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
-          <div className="code-body" style={{ height: scrollHeight(n, ROW), width: widest ? `calc(${split ? 2 : 1} * (${widest}ch + ${SIDE}px)${split ? "" : " + 56px"})` : undefined }}>
+          <div className="code-body" style={{ height: scrollHeight(n, ROW), width: widest && !split ? `calc(${widest}ch + ${SIDE}px + 56px)` : undefined }}>
             <div className="code-block" style={{ top: blockTop }}>
               {shown.slice(startRow - 1, endRow).map((r, k) => {
                 const i = startRow - 1 + k;

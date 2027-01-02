@@ -28,6 +28,8 @@ export interface CodeOverlayProps {
   onJump?: (sha: string) => void;
 }
 
+const SPLIT_W = 940;
+
 function CodeOverlay({ ws, target, path, at, sha, onChange, onJump }: CodeOverlayProps) {
   const [width, setWidth] = useState(720);
   // the commit the code pane resolved the map's `at` to ("now" or a date): Changes shows that commit's diff
@@ -52,6 +54,13 @@ function CodeOverlay({ ws, target, path, at, sha, onChange, onJump }: CodeOverla
   }, []);
 
   const diffMode = target.dmode ?? mode;
+  // split needs room (DiffView's SPLIT_MIN): the panel grows into the map for it, as far as the map allows, without
+  // saving that width as the user's own
+  useEffect(() => {
+    if (target.kind !== "diff" || diffMode !== "split") return;
+    const room = (self.current?.parentElement?.clientWidth ?? 0) - 48;
+    setWidth((w) => (w < SPLIT_W && room > w ? Math.min(SPLIT_W, room) : w));
+  }, [target.kind, diffMode]);
   const setDiffMode = (m: DiffMode) => { setMode(m); saveMode(m); onChange({ ...target, dmode: m }); };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
