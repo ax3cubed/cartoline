@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
 
 ### Added
 
+- A code viewer and a diff viewer. `View code` on a file in Details opens its source over the
+  map, highlighted, with line numbers and `Go to symbol`; only the lines in view are loaded, so a
+  file of several megabytes scrolls as fast as a small one. `Changes` lists the commits that changed
+  the file, each with an inline or side-by-side diff. While the panel is open, picking a file on the
+  map or in search opens it there. Impact lists every file a commit changed, binary and moved files
+  included, and shows each one's diff.
+- API: `GET …/diff` (a file at a commit against its first parent or another commit, as unified
+  hunks), `GET …/commits/{sha}/files` and `GET …/nodes/{id}/versions`, all paged. `GET …/source`
+  pages through files up to 8 MB and says which lines it sent in the `cartoline-lines`,
+  `cartoline-total-lines` and `cartoline-truncated` headers.
+
 - Java imports: class, wildcard and static imports, resolved under each file's own source root
   (from its path and package) and the `src/main/java` and `src/test/java` of Maven and Gradle
   modules; a wildcard links to the package folder.
@@ -23,6 +34,11 @@ The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.
   stopped. Stop, a timeout or oversized output kills its whole process group. `local_only`
   refuses these providers, and summaries never use them. The run's `done` stats carry
   `spawn_ms` and `first_token_ms` for each round.
+
+### Fixed
+
+- `GET …/source` no longer answers an empty page when the first line asked for is over 64 KB: it
+  sends that line cut at a character boundary, so a reader can page past it.
 
 ## [0.4.0] - 2026-12-26
 
